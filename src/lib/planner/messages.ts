@@ -16,6 +16,7 @@ const ACCESS_TEXT: Record<Customer["access"], string> = {
 
 const SIGNATURE = "Terveisin, Keikkajako (demo)";
 const firstName = (c: Cleaner) => c.name.split(" ")[0];
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * Builds the messages a plan would send. Nothing is actually sent in the demo:
@@ -76,7 +77,7 @@ export function buildMessages(
       recipient: substitute.name,
       body:
         `Uusi keikka ${fmtDate(visit.date)} klo ${time}: ${customer.name}, ${customer.district}, ` +
-        `${visit.durationMin} min. ${notes.join(", ")}.` +
+        `${visit.durationMin} min. ${capitalize(notes.join(", "))}.` +
         (a.chosen.needsDoorConfirmation ? " Odota asiakkaan vahvistusta oven avauksesta." : ""),
     });
   }

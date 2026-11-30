@@ -1,54 +1,67 @@
 @import "tailwindcss";
 
 /*
-  Keikkajako – työnjohtajan aamutyökalu kotisiivousyritykselle.
-  Tyyli: Swiss Design, taso 2. Tiukka aikajanaruudukko, isot euroluvut, yksi signaaliväri (oranssi)
-  poikkeuksille. Vihreä = hoidettu, sininen = sijainen. Ei varjoja, erottelu tilalla.
-  Layout: vasemmalla päivän aikajana siivoojittain, oikealla suunnitelma, joka syntyy sairastumisesta.
+  Keikkajako – työnjohdon aamutyökalu kotisiivousyritykselle.
+  Pohja: vaalea vihertävänharmaa kuin puhdas laatta, muste syvän vihreänmusta.
+  Vihreä tarkoittaa aina "hoidettu" (sijainen, valmis vaihe, toiminnot), oranssi vain poikkeusta.
+  Sivun persoona on tilannelause isolla: teksti kertoo työnjohtajalle, missä mennään.
+  Keikkataulu on ainoa iso pinta, kaikki muu on hiljaista.
 */
 :root {
-  --paper: #f6f5f1;
-  --ink: #16181d;
-  --muted: #5b5f68;
-  --line: #d8d6cf;
-  --signal: #d9480f;
-  --ok: #1d7a4c;
-  --sub: #2950c4;
+  --bg: #eef1ee;
+  --surface: #ffffff;
+  --ink: #17211e;
+  --muted: #55625d;
+  --line: #d5dcd8;
+  --primary: #1d6a58;
+  --primary-soft: #e2efe9;
+  --signal: #b4510f;
+  --signal-soft: #fbede2;
+  --ok: var(--primary);
+  --ok-soft: var(--primary-soft);
 }
 
 @theme inline {
-  --color-paper: var(--paper);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
   --color-signal: var(--signal);
+  --color-signal-soft: var(--signal-soft);
   --color-ok: var(--ok);
-  --color-sub: var(--sub);
+  --color-ok-soft: var(--ok-soft);
   --font-sans: var(--font-schibsted);
 }
 
 body {
-  background: var(--paper);
+  background: var(--bg);
   color: var(--ink);
   font-family: var(--font-schibsted), system-ui, sans-serif;
 }
 
 :focus-visible {
-  outline: 3px solid var(--sub);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-/* Visits of the absent cleaner: striped so the gap is visible without colour alone */
+/* Visits left without a cleaner: striped so the state is visible without colour alone */
 .stripe {
+  background-color: var(--signal-soft);
   background-image: repeating-linear-gradient(
     -45deg,
-    color-mix(in srgb, var(--signal) 14%, transparent) 0 6px,
-    transparent 6px 12px
+    color-mix(in srgb, var(--signal) 16%, transparent) 0 5px,
+    transparent 5px 10px
   );
 }
 
 .press {
-  transition: transform 120ms ease-out;
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
 }
 .press:active {
   transform: scale(0.97);
@@ -70,7 +83,7 @@ body {
 
 @keyframes pulse-once {
   50% {
-    transform: scale(1.05);
+    transform: scale(1.04);
   }
 }
 .pulse-once {

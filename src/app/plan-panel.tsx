@@ -1,6 +1,7 @@
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer, Plan, Visit } from "@/lib/planner/types";
 import { eur, fmtNumber } from "@/lib/view";
+import { Avatar, Card, CardHeader, buttonClass } from "./ui";
 
 interface Props {
   plan: Plan;
@@ -22,79 +23,107 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
 
   if (s.affectedVisits === 0) {
     return (
-      <section className="enter">
-        <h2 className="text-2xl font-bold">{absent}: ei avoimia keikkoja</h2>
-        <p className="mt-2 text-muted">Kaikki keikat on jo järjestetty, tai hänellä ei ole keikkoja tänään.</p>
-        <button onClick={onCancel} className="press mt-4 border-2 border-ink px-4 py-2 font-semibold">
-          Sulje
-        </button>
-      </section>
+      <Card className="enter">
+        <CardHeader title={`${absent}: ei avoimia keikkoja`} />
+        <div className="space-y-4 p-5">
+          <p className="text-sm text-muted">Kaikki keikat on jo järjestetty, tai hänellä ei ole keikkoja tänään.</p>
+          <button onClick={onCancel} className={buttonClass("secondary")}>
+            Sulje
+          </button>
+        </div>
+      </Card>
     );
   }
 
   return (
-    <section className="enter" aria-labelledby="plan-title">
-      <h2 id="plan-title" className="text-2xl font-bold">
-        Ehdotus: {absent} sairastui
-      </h2>
+    <Card className="enter overflow-hidden border-t-4 border-t-primary">
+      <CardHeader title="Ehdotus sijaisista" sub={`${absent} on sairas, ${s.affectedVisits} keikkaa`} />
 
       {/* Order follows what the supervisor has to do at 6.45: first who to contact, then the
           state of the visits. Euros are context, not the headline (they do not change the choice). */}
-      <div className="mt-5">
-        <p className="text-sm text-muted">Vaatii yhteydenoton</p>
-        <p className={`text-5xl font-bold ${contacts > 0 ? "text-signal" : "text-ok"}`}>{contacts}</p>
-        {contacts > 0 && (
-          <ul className="mt-1">
-            {s.doorConfirmations > 0 && <li>{s.doorConfirmations} × oven avauksen varmistus</li>}
-            {s.reschedules > 0 && <li>{s.reschedules} × uuden ajan sopiminen asiakkaan kanssa</li>}
-          </ul>
-        )}
+      <div className="space-y-3 border-b border-line p-5">
+        <div className={`rounded-lg p-4 ${contacts > 0 ? "bg-signal-soft" : "bg-ok-soft"}`}>
+          <div className="flex items-baseline gap-3">
+            <span className={`text-4xl font-semibold ${contacts > 0 ? "text-signal" : "text-ok"}`}>{contacts}</span>
+            <span className="font-semibold">{contacts === 1 ? "yhteydenotto" : "yhteydenottoa"} tarvitaan</span>
+          </div>
+          {contacts > 0 && (
+            <ul className="mt-1 text-sm">
+              {s.doorConfirmations > 0 && <li>{s.doorConfirmations} × oven avauksen varmistus</li>}
+              {s.reschedules > 0 && <li>{s.reschedules} × uuden ajan sopiminen asiakkaan kanssa</li>}
+            </ul>
+          )}
+        </div>
+        <p className="text-sm">
+          <b>{plan.assignments.length}</b> hoidossa tänään, <b>{moved.length}</b> siirtyy
+          {unresolved > 0 && (
+            <>
+              {" "}
+, <b className="text-signal">{unresolved}</b> ilman uutta aikaa
+            </>
+          )}
+        </p>
+        <p className="text-sm text-muted">
+          Lisäkustannus {eur(s.extraCostEur)} ({fmtNumber(s.extraKm)} km, {s.extraTravelMin} min ajoa). Keikkojen arvo{" "}
+          {eur(s.revenueKept)} tänään{movedValue > 0 ? `, ${eur(movedValue)} siirtyy` : ""}.
+        </p>
       </div>
 
-      <p className="mt-5 text-lg">
-        <b>{plan.assignments.length}</b> hoidossa tänään · <b>{moved.length}</b> siirtyy
-        {unresolved > 0 && (
-          <>
-            {" "}
-            · <b className="text-signal">{unresolved}</b> ilman uutta aikaa
-          </>
-        )}
-      </p>
-      <p className="mt-1 text-sm text-muted">
-        Järjestelyn lisäkustannus {eur(s.extraCostEur)} ({fmtNumber(s.extraKm)} km, {s.extraTravelMin} min ajoa).
-        Keikkojen arvo {eur(s.revenueKept)} tänään{movedValue > 0 ? `, ${eur(movedValue)} siirtyy` : ""}.
-      </p>
-
-      <ol className="mt-8 space-y-6">
-        {plan.assignments.map((a, i) => {
+      <ol className="divide-y divide-line">
+        {plan.assignments.map((a) => {
           const v = visits.get(a.visitId)!;
           const c = customers.get(v.customerId)!;
+          const door = a.chosen.needsDoorConfirmation;
           return (
-            <li key={a.visitId} className="enter" style={{ animationDelay: `${i * 30}ms` }}>
-              <div className="text-sm text-muted">
-                {fmtTime(v.startMin)} · {c.district} · {c.name}
+            <li key={a.visitId} className="p-5">
+              <div className="text-xs text-muted">
+                {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)} {c.district}, {c.name}
               </div>
-              <div className="text-lg font-semibold">
-                <span className="text-sub">{cleanerName(a.chosen.cleanerId)}</span>
-                {a.chosen.delayMin > 0 ? `, alkaa ${fmtTime(a.chosen.newStartMin)}` : ", sovittuun aikaan"}
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Avatar name={cleanerName(a.chosen.cleanerId)} tone="primary" />
+                  <div>
+                    <div className="font-semibold">{cleanerName(a.chosen.cleanerId)}</div>
+                    <div className="text-sm text-muted">
+                      {a.chosen.delayMin > 0
+                        ? `Alkaa ${fmtTime(a.chosen.newStartMin)} (+${a.chosen.delayMin} min)`
+                        : "Sovittuun aikaan"}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-sm font-semibold">{eur(a.chosen.totalCost)}</span>
               </div>
-              <ul className="mt-1 text-sm">
-                {a.chosen.lines.map((l) => (
-                  <li key={l.label} className="flex justify-between gap-4">
-                    <span className={l.label.includes("oven") ? "font-semibold text-signal" : ""}>{l.label}</span>
-                    <span className="shrink-0">{l.eur > 0 ? "+" : ""}{eur(l.eur)}</span>
-                  </li>
-                ))}
-                <li className="flex justify-between gap-4 font-semibold">
-                  <span>Yhteensä</span>
-                  <span>{eur(a.chosen.totalCost)}</span>
-                </li>
-              </ul>
-              {a.alternatives.length > 0 && (
-                <p className="mt-1 text-sm text-muted">
-                  Vaihtoehdot: {a.alternatives.map((x) => `${cleanerName(x.cleanerId)} ${eur(x.totalCost)}`).join(", ")}
+              {door && (
+                <p className="mt-3 rounded-md bg-signal-soft px-3 py-2 text-sm font-medium text-signal">
+                  Asiakas avaa oven itse ja siivooja on yli 30 min myöhässä: varmista oven avaus.
                 </p>
               )}
+              <details className="group mt-3 text-sm">
+                <summary className="cursor-pointer list-none text-primary">
+                  <span className="group-open:hidden">Miksi {cleanerName(a.chosen.cleanerId).split(" ")[0]}?</span>
+                  <span className="hidden group-open:inline">Piilota perustelut</span>
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {a.chosen.lines.map((l) => (
+                    <li key={l.label} className="flex justify-between gap-4">
+                      <span className="text-muted">{l.label.replace(" → varmista oven avaus asiakkaalta", "")}</span>
+                      <span className="shrink-0">
+                        {l.eur > 0 ? "+" : ""}
+                        {eur(l.eur)}
+                      </span>
+                    </li>
+                  ))}
+                  <li className="flex justify-between gap-4 border-t border-line pt-1 font-semibold">
+                    <span>Yhteensä</span>
+                    <span>{eur(a.chosen.totalCost)}</span>
+                  </li>
+                </ul>
+                {a.alternatives.length > 0 && (
+                  <p className="mt-2 text-muted">
+                    Vaihtoehdot: {a.alternatives.map((x) => `${cleanerName(x.cleanerId)} ${eur(x.totalCost)}`).join(", ")}
+                  </p>
+                )}
+              </details>
             </li>
           );
         })}
@@ -103,25 +132,29 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
           const v = visits.get(r.visitId)!;
           const c = customers.get(v.customerId)!;
           return (
-            <li key={r.visitId} className="enter border-l-4 border-signal pl-4">
-              <div className="text-sm text-muted">
-                {fmtTime(v.startMin)} · {c.district} · {c.name}
+            <li key={r.visitId} className="p-5">
+              <div className="text-xs text-muted">
+                {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)} {c.district}, {c.name}
               </div>
-              <div className="text-lg font-semibold text-signal">Ei sijaista tänään</div>
-              {r.proposal ? (
-                <p className="font-semibold">
-                  Ehdotetaan: {fmtDate(r.proposal.date)} klo {fmtTime(r.proposal.startMin)},{" "}
-                  {cleanerName(r.proposal.cleanerId)}
-                </p>
-              ) : (
-                <p className="font-semibold">Uusi aika sovitaan asiakkaan kanssa</p>
-              )}
-              <details className="mt-1 text-sm">
-                <summary className="cursor-pointer text-muted">Miksi kukaan ei käy? ({r.reasons.length})</summary>
-                <ul className="mt-1 space-y-0.5">
+              <div className="mt-2 font-semibold text-signal">Ei sijaista tänään</div>
+              <p className="text-sm">
+                {r.proposal ? (
+                  <>
+                    Ehdotetaan <b>{fmtDate(r.proposal.date)} klo {fmtTime(r.proposal.startMin)}</b>, {cleanerName(r.proposal.cleanerId)}
+                  </>
+                ) : (
+                  "Uusi aika sovitaan asiakkaan kanssa"
+                )}
+              </p>
+              <details className="group mt-3 text-sm">
+                <summary className="cursor-pointer list-none text-primary">
+                  <span className="group-open:hidden">Miksi kukaan ei käy?</span>
+                  <span className="hidden group-open:inline">Piilota syyt</span>
+                </summary>
+                <ul className="mt-2 space-y-1">
                   {r.reasons.map((x) => (
                     <li key={x.cleanerId}>
-                      <span className="font-semibold">{cleanerName(x.cleanerId)}:</span> {x.reason}
+                      <span className="font-medium">{cleanerName(x.cleanerId)}:</span> <span className="text-muted">{x.reason}</span>
                     </li>
                   ))}
                 </ul>
@@ -131,21 +164,17 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
         })}
       </ol>
 
-      <div className="mt-8 flex flex-wrap gap-3">
-        <button
-          onClick={onAccept}
-          disabled={busy}
-          className="press min-h-11 bg-ink px-5 py-3 font-semibold text-paper hover:bg-sub disabled:opacity-60"
-        >
-          {busy ? "Tallennetaan…" : "Hyväksy ja lähetä viestit"}
-        </button>
-        <button onClick={onCancel} disabled={busy} className="press min-h-11 border-2 border-ink px-5 py-3 font-semibold">
-          Peru
-        </button>
+      <div className="space-y-2 border-t border-line p-5">
+        <div className="flex gap-2">
+          <button onClick={onAccept} disabled={busy} className={`${buttonClass("primary", "lg")} flex-1`}>
+            {busy ? "Tallennetaan…" : "Hyväksy ja lähetä viestit"}
+          </button>
+          <button onClick={onCancel} disabled={busy} className={buttonClass("secondary", "lg")}>
+            Peru
+          </button>
+        </div>
+        <p className="text-xs text-muted">Hyväksyessä suunnitelma lasketaan uudelleen palvelimella, joten se on aina ajan tasalla.</p>
       </div>
-      <p className="mt-2 text-sm text-muted">
-        Hyväksyessä suunnitelma lasketaan uudelleen palvelimella, joten se on aina ajan tasalla.
-      </p>
-    </section>
+    </Card>
   );
 }

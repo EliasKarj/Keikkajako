@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer } from "@/lib/planner/types";
 import { visitViewFromRow, type VisitView } from "@/lib/view";
+import { Avatar, LogoMark, buttonClass } from "../ui";
 
 const ACCESS: Record<Customer["access"], string> = {
   key_office: "Avain toimistolta",
@@ -65,45 +66,71 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
   }
 
   return (
-    <main className="mx-auto max-w-md px-4 py-8">
-      <header className="flex items-start justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">{name || "Omat keikat"}</h1>
-          <p className="text-muted">{fmtDate(date)}</p>
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-10 border-b border-line bg-surface">
+        <div className="mx-auto flex h-14 max-w-md items-center justify-between px-4">
+          <div className="flex items-center gap-2.5">
+            <LogoMark className="h-6 w-6" />
+            <span className="font-semibold">Omat keikat</span>
+          </div>
+          <button onClick={logout} className={buttonClass("ghost")}>
+            Kirjaudu ulos
+          </button>
         </div>
-        <button onClick={logout} className="min-h-11 px-2 text-sm font-semibold text-muted underline">
-          Kirjaudu ulos
-        </button>
       </header>
 
-      <ol className="mt-8 space-y-6">
-        {visits.map((v) => {
-          const c = customers.get(v.customerId);
-          if (!c) return null;
-          const isNew = fresh.has(v.id) || (v.originalCleanerId !== null && v.originalCleanerId !== v.cleanerId);
-          return (
-            <li key={v.id} className={`border-l-4 pl-4 ${isNew ? "enter border-sub" : "border-ink"}`}>
-              {isNew && <div className="text-sm font-semibold text-sub">Uusi keikka – sijaisuus</div>}
-              <div className="text-2xl font-bold">
-                {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)}
-              </div>
-              <div className="text-lg">
-                {c.name}, {c.district}
-              </div>
-              <ul className="mt-1 text-sm">
-                <li>{ACCESS[c.access]}</li>
-                {c.hasPets && <li>Kotona lemmikkejä</li>}
-                {c.petAllergy && <li className="font-semibold">Allergikkokoti: ei suoraan lemmikkitaloudesta</li>}
-                {v.needsDoorConfirmation && (
-                  <li className="font-semibold text-signal">Odota, että työnjohto vahvistaa oven avauksen</li>
+      <main className="mx-auto max-w-md px-4 py-6">
+        <div className="flex items-center gap-3">
+          <Avatar name={name || "?"} tone="primary" />
+          <div>
+            <h1 className="text-xl font-semibold">{name}</h1>
+            <p className="text-sm text-muted">
+              {fmtDate(date)}, {visits.length} {visits.length === 1 ? "keikka" : "keikkaa"}
+            </p>
+          </div>
+        </div>
+
+        <ol className="mt-6 space-y-3">
+          {visits.map((v) => {
+            const c = customers.get(v.customerId);
+            if (!c) return null;
+            const isNew = fresh.has(v.id) || (v.originalCleanerId !== null && v.originalCleanerId !== v.cleanerId);
+            return (
+              <li
+                key={v.id}
+                className={`rounded-xl border bg-surface p-4 ${isNew ? "enter border-primary" : "border-line"}`}
+              >
+                {isNew && (
+                  <span className="mb-2 inline-block rounded-md bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
+                    Uusi keikka: sijaisuus
+                  </span>
                 )}
-              </ul>
-            </li>
-          );
-        })}
-        {visits.length === 0 && <li className="text-muted">Ei keikkoja tänään.</li>}
-      </ol>
-      <p className="mt-10 text-sm text-muted">Näkymä päivittyy itsestään, kun työnjohto hyväksyy muutoksen.</p>
-    </main>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-xl font-semibold">
+                    {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)}
+                  </span>
+                  <span className="text-sm text-muted">{v.durationMin / 60} h</span>
+                </div>
+                <div className="mt-0.5">
+                  {c.name}, {c.district}
+                </div>
+                <ul className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+                  <li className="text-muted">{ACCESS[c.access]}</li>
+                  {c.hasPets && <li className="text-muted">Kotona lemmikkejä</li>}
+                  {c.petAllergy && <li className="font-medium">Allergikkokoti: ei suoraan lemmikkitaloudesta</li>}
+                  {v.needsDoorConfirmation && (
+                    <li className="rounded-md bg-signal-soft px-2 py-1 font-medium text-signal">
+                      Odota, että työnjohto vahvistaa oven avauksen
+                    </li>
+                  )}
+                </ul>
+              </li>
+            );
+          })}
+          {visits.length === 0 && <li className="rounded-xl border border-line bg-surface p-6 text-center text-muted">Ei keikkoja tänään.</li>}
+        </ol>
+        <p className="mt-8 text-center text-xs text-muted">Näkymä päivittyy itsestään, kun työnjohto hyväksyy muutoksen.</p>
+      </main>
+    </div>
   );
 }

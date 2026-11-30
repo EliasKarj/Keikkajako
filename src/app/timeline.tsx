@@ -1,6 +1,7 @@
 import { fmtTime } from "@/lib/planner/time";
 import type { Cleaner, Customer } from "@/lib/planner/types";
 import type { VisitView } from "@/lib/view";
+import { Avatar } from "./ui";
 
 const DAY_START = 8 * 60;
 const DAY_END = 17 * 60;
@@ -22,13 +23,17 @@ export default function Timeline({ date, cleaners, customers, visits, absentIds,
 
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[760px]">
-        <div className="grid grid-cols-[9rem_1fr] text-sm text-muted">
-          <div />
-          <div className="relative h-6">
+      <div className="min-w-[820px] pb-2">
+        <div className="grid grid-cols-[13rem_1fr] border-b border-line text-xs text-muted">
+          <div className="px-5 py-2">Siivooja</div>
+          <div className="relative mr-5 h-8">
             {HOURS.map((h) => (
-              <span key={h} className="absolute -translate-x-1/2" style={{ left: `${pct(h * 60)}%` }}>
-                {h}
+              <span
+                key={h}
+                className={`absolute top-2 ${h === 8 ? "" : h === 17 ? "-translate-x-full" : "-translate-x-1/2"}`}
+                style={{ left: `${pct(h * 60)}%` }}
+              >
+                {h}.00
               </span>
             ))}
           </div>
@@ -37,45 +42,51 @@ export default function Timeline({ date, cleaners, customers, visits, absentIds,
         {cleaners.map((c) => {
           const absent = absentIds.includes(c.id);
           const own = today.filter((v) => v.cleanerId === c.id);
+          const load = own.reduce((s, v) => s + v.durationMin, 0);
           return (
-            <div key={c.id} className="grid grid-cols-[9rem_1fr] items-stretch border-t border-line">
-              <div className="py-3 pr-3">
-                <div className={`font-semibold ${absent ? "text-signal line-through" : ""}`}>{c.name}</div>
-                {absent && <div className="text-sm text-signal">sairas</div>}
+            <div
+              key={c.id}
+              className={`grid grid-cols-[13rem_1fr] border-b border-line last:border-b-0 ${absent ? "bg-signal-soft" : ""}`}
+            >
+              <div className="flex items-center gap-3 px-5 py-3">
+                <Avatar name={c.name} tone={absent ? "signal" : "neutral"} />
+                <div className="min-w-0">
+                  <div className={`truncate text-sm font-semibold ${absent ? "text-signal" : ""}`}>{c.name}</div>
+                  <div className="text-xs text-muted">
+                    {absent ? "Sairaana" : own.length === 0 ? "Ei keikkoja" : `${own.length} keikkaa, ${(load / 60).toLocaleString("fi-FI")} h`}
+                  </div>
+                </div>
               </div>
-              <div className="relative h-[4.5rem]">
+              <div className="relative mr-5 h-16">
                 {HOURS.map((h) => (
-                  <div
-                    key={h}
-                    aria-hidden
-                    className="absolute inset-y-0 border-l border-line"
-                    style={{ left: `${pct(h * 60)}%` }}
-                  />
+                  <div key={h} aria-hidden className="absolute inset-y-0 border-l border-line" style={{ left: `${pct(h * 60)}%` }} />
                 ))}
                 {own.map((v) => {
                   const cust = customers.get(v.customerId);
-                  const substitute = v.originalCleanerId && v.originalCleanerId !== v.cleanerId;
-                  const orphan = absent; // still assigned to the sick cleaner
-                  const style = orphan
+                  const substitute = v.originalCleanerId !== null && v.originalCleanerId !== v.cleanerId;
+                  const style = absent
                     ? "stripe border-signal text-ink"
                     : substitute
-                      ? "border-sub bg-sub text-white"
-                      : "border-ink bg-white";
+                      ? "border-primary bg-primary text-white"
+                      : "border-line bg-surface text-ink";
                   return (
                     <div
                       key={v.id}
-                      className={`enter absolute top-2 bottom-2 overflow-hidden border-2 px-2 py-1 text-xs leading-tight ${style}`}
-                      style={{ left: `${pct(v.startMin)}%`, width: `${pct(v.startMin + v.durationMin) - pct(v.startMin)}%` }}
-                      title={`${fmtTime(v.startMin)} ${cust?.name}, ${cust?.district}`}
+                      className={`enter absolute top-2 bottom-2 overflow-hidden rounded-md border px-2 py-1 text-xs leading-tight ${style}`}
+                      style={{ left: `calc(${pct(v.startMin)}% + 2px)`, width: `calc(${pct(v.startMin + v.durationMin) - pct(v.startMin)}% - 4px)` }}
+                      title={`${fmtTime(v.startMin)}–${fmtTime(v.startMin + v.durationMin)} ${cust?.name}, ${cust?.district}`}
                     >
-                      <div className="font-semibold">
-                        {fmtTime(v.startMin)} {cust?.district}
+                      <div className="flex items-center gap-1 truncate font-semibold">
+                        <span>{fmtTime(v.startMin)}</span>
+                        <span className="truncate">{cust?.district}</span>
                       </div>
-                      <div className="truncate">
-                        {substitute ? `tuuraa: ${cleanerName(v.originalCleanerId)}` : cust?.name}
+                      <div className={`truncate ${substitute ? "text-white" : "text-muted"}`}>
+                        {substitute ? `tuuraa ${cleanerName(v.originalCleanerId)}` : cust?.name}
                       </div>
                       {v.needsDoorConfirmation && (
-                        <div className="mt-0.5 inline-block bg-signal px-1 font-semibold text-white">ovi varmistettava</div>
+                        <span className="absolute top-1 right-1 rounded bg-signal px-1 text-[10px] font-semibold text-white">
+                          ovi?
+                        </span>
                       )}
                     </div>
                   );

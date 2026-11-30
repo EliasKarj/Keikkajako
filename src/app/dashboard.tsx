@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { fmtDate, fmtTime } from "@/lib/planner/time";
+import { fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
+import { Avatar, Card, CardHeader, IconCheck, IconMail, IconSms, IconUser, LogoMark, buttonClass } from "./ui";
 
 interface Props {
   date: string;
@@ -19,7 +20,21 @@ interface Props {
 }
 
 const SCENARIO_CLEANER = "liisa";
-const CHANNEL: Record<OutboxView["channel"], string> = { sms: "Tekstiviesti", email: "Sähköposti", internal: "Siivoojalle" };
+const WEEKDAYS = ["", "Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai", "Sunnuntai"];
+const CHANNEL = {
+  sms: { label: "Tekstiviesti", Icon: IconSms },
+  email: { label: "Sähköposti", Icon: IconMail },
+  internal: { label: "Siivoojalle", Icon: IconUser },
+} as const;
+
+const NUMBER_WORDS = ["nolla", "yksi", "kaksi", "kolme", "neljä", "viisi", "kuusi", "seitsemän", "kahdeksan", "yhdeksän"];
+const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const longDate = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${WEEKDAYS[isoWeekday(date)]} ${d}.${m}.${y}`;
+};
 
 export default function Dashboard({ date, cleaners, customers, visits, outbox, absentIds }: Props) {
   const router = useRouter();
@@ -27,7 +42,6 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(SCENARIO_CLEANER);
-  const [justSaved, setJustSaved] = useState(false);
 
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
   const visitById = useMemo(() => new Map(visits.map((v) => [v.id, v])), [visits]);
@@ -37,7 +51,12 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     visits.filter((v) => v.date === date && v.cleanerId === id && v.status === "scheduled").length;
   const pendingAbsent = absentIds.filter((id) => openFor(id) > 0);
   const waiting = visits.filter((v) => v.status === "needs_reschedule");
-  const scenarioDone = absentIds.includes(SCENARIO_CLEANER) && openFor(SCENARIO_CLEANER) === 0;
+  const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
+  const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
+  const todayCount = visits.filter((v) => v.date === date && v.status !== "needs_reschedule").length;
+
+  // Guided demo: 1 = report, 2 = review, 3 = done
+  const step = scenarioDone ? 3 : scenarioReported || plan ? 2 : 1;
 
   async function call(url: string, init?: RequestInit) {
     setBusy(true);
@@ -79,7 +98,6 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     });
     if (json) {
       setPlan(null);
-      setJustSaved(true);
       router.refresh();
     }
   }
@@ -87,7 +105,6 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   async function reset() {
     if (await call("/api/demo/reset", { method: "POST" })) {
       setPlan(null);
-      setJustSaved(false);
       router.refresh();
     }
   }
@@ -98,166 +115,258 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     router.refresh();
   }
 
+  const steps = [{ title: "Sairastumisilmoitus" }, { title: "Ehdotus" }, { title: "Hyväksyntä" }];
+
+  // The headline is the status of the morning in one sentence
+  const scenarioName = cleanerName(SCENARIO_CLEANER);
+  const open = openFor(SCENARIO_CLEANER);
+  const headline =
+    step === 1
+      ? `Klo 6.45 ${scenarioName} ilmoittaa olevansa sairas. Hänellä on tänään kolme keikkaa.`
+      : step === 2
+        ? `${scenarioName} on sairas. ${capitalize(numberWord(open || 3))} keikkaa on ilman tekijää.`
+        : `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit asiakkaille ja sijaisille ovat valmiina.`;
+
   return (
-    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-bold leading-none sm:text-5xl">Keikkajako</h1>
-          <p className="mt-2 text-lg text-muted">Työnjohto · {fmtDate(date)}</p>
-        </div>
-        <div className="flex flex-wrap gap-2 text-sm">
-          <a
-            href="/siivooja"
-            target="_blank"
-            rel="noopener"
-            className="press inline-flex min-h-11 items-center border-2 border-ink px-3 font-semibold"
-          >
-            Avaa Sannan puhelinnäkymä ↗
-          </a>
-          <button onClick={reset} disabled={busy} className="press min-h-11 border-2 border-ink px-3 font-semibold">
-            Nollaa demo
-          </button>
-          <button onClick={logout} className="press min-h-11 px-3 font-semibold text-muted underline">
-            Kirjaudu ulos
-          </button>
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <LogoMark className="h-7 w-7" />
+            <span className="text-lg font-semibold">Keikkajako</span>
+            <span className="hidden h-5 w-px bg-line sm:block" />
+            <span className="hidden text-sm text-muted sm:block">Työnjohto</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <a href="/siivooja" target="_blank" rel="noopener" className={buttonClass("secondary")}>
+              <span className="hidden sm:inline">Avaa Sannan puhelinnäkymä</span>
+              <span className="sm:hidden">Sanna</span>
+              <span aria-hidden>↗</span>
+            </a>
+            <span className="hidden sm:block">
+              <button onClick={reset} disabled={busy} className={buttonClass("ghost")}>
+                Nollaa demo
+              </button>
+            </span>
+            <span className="mx-1 hidden h-5 w-px bg-line md:block" />
+            <div className="hidden items-center gap-2 md:flex">
+              <Avatar name="Työn johtaja" />
+              <span className="text-sm font-medium">Työnjohtaja</span>
+            </div>
+            <button onClick={logout} className={buttonClass("ghost")}>
+              <span className="hidden sm:inline">Kirjaudu ulos</span>
+              <span className="sm:hidden">Ulos</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Guided entry for the reviewer */}
-      {!plan && !scenarioDone && pendingAbsent.length === 0 && (
-        <section className="mt-8 bg-ink p-6 text-paper sm:p-8">
-          <p className="text-lg">Klo 6.45 Liisa lähettää tekstiviestin: hän on sairas. Hänellä on tänään kolme keikkaa.</p>
-          <button
-            onClick={() => reportSick(SCENARIO_CLEANER, "sms")}
-            disabled={busy}
-            className="press mt-4 min-h-11 bg-signal px-5 py-3 text-lg font-semibold text-white hover:bg-paper hover:text-ink"
-          >
-            {busy ? "Lasketaan…" : "Vastaanota Liisan sairastumisilmoitus"}
-          </button>
-          <p className="mt-3 text-sm">
-            Viesti tulee rajapinnan kautta samalla tavalla kuin oikeasta tekstiviestipalvelusta (POST /api/absences).
+      <section className="border-b border-line bg-surface">
+        <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10">
+          <p className="text-muted">
+            {longDate(date)}. Työssä {cleaners.length - absentIds.length} siivoojaa, {todayCount} keikkaa.
           </p>
-        </section>
-      )}
+          <h1 aria-live="polite" className="mt-2 max-w-4xl text-3xl leading-[1.15] font-semibold text-balance sm:text-[2.6rem]">
+            {headline}
+          </h1>
+          <div className="mt-8 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            {/* The demo really is a sequence, so the steps are numbered */}
+            <ol className="flex flex-wrap gap-x-8 gap-y-3" aria-label="Demon vaiheet">
+              {steps.map((st, i) => {
+                const n = i + 1;
+                const done = n < step || step === 3;
+                const current = n === step && step !== 3;
+                return (
+                  <li key={st.title} className="flex items-center gap-2.5" aria-current={current ? "step" : undefined}>
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        done ? "bg-primary text-white" : current ? "bg-ink text-white" : "border border-line text-muted"
+                      }`}
+                    >
+                      {done ? <IconCheck className="h-3.5 w-3.5" /> : n}
+                    </span>
+                    <span className={`text-sm ${current ? "font-semibold" : done ? "" : "text-muted"}`}>{st.title}</span>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="shrink-0">
+              {step === 1 && (
+                <button onClick={() => reportSick(SCENARIO_CLEANER, "sms")} disabled={busy} className={buttonClass("primary", "lg")}>
+                  {busy ? "Lasketaan ehdotusta…" : "Vastaanota Liisan sairastumisilmoitus"}
+                </button>
+              )}
+              {step === 2 && !plan && (
+                <button onClick={() => showPlan(SCENARIO_CLEANER)} disabled={busy} className={buttonClass("primary", "lg")}>
+                  Näytä ehdotus
+                </button>
+              )}
+              {step === 2 && plan && <p className="text-sm text-muted">Tarkista ehdotus ja hyväksy se oikealla.</p>}
+              {step === 3 && (
+                <button onClick={reset} disabled={busy} className={buttonClass("secondary", "lg")}>
+                  Aloita demo alusta
+                </button>
+              )}
+            </div>
+          </div>
+          {step === 1 && (
+            <p className="mt-4 max-w-3xl text-sm text-muted">
+              Ilmoitus tulee rajapinnan kautta samalla tavalla kuin oikeasta tekstiviestipalvelusta (<code>POST /api/absences</code>).
+            </p>
+          )}
+        </div>
+      </section>
 
-      {pendingAbsent.length > 0 && !plan && (
-        <section className="mt-8 border-l-4 border-signal pl-4">
-          {pendingAbsent.map((id) => (
-            <p key={id} className="flex flex-wrap items-center gap-3">
-              <span>
-                <b>{cleanerName(id)}</b> on sairas, {openFor(id)} keikkaa ilman tekijää.
-              </span>
-              <button onClick={() => showPlan(id)} disabled={busy} className="press min-h-11 bg-ink px-4 font-semibold text-paper">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+        {error && (
+          <p role="alert" className="rounded-lg bg-signal-soft px-4 py-3 text-sm font-medium text-signal">
+            {error}
+            {error.startsWith("Kirjaudu") && (
+              <>
+                {" "}
+                <a href="/login" className="underline">
+                  Kirjaudu uudelleen
+                </a>
+              </>
+            )}
+          </p>
+        )}
+
+        {pendingAbsent
+          .filter((id) => id !== SCENARIO_CLEANER && !plan)
+          .map((id) => (
+            <div key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-signal-soft px-4 py-3">
+              <p className="text-sm">
+                <b>{cleanerName(id)}</b> on sairas: {openFor(id)} keikkaa ilman tekijää.
+              </p>
+              <button onClick={() => showPlan(id)} disabled={busy} className={buttonClass("dark")}>
                 Näytä ehdotus
               </button>
-            </p>
+            </div>
           ))}
-        </section>
-      )}
 
-      {justSaved && !plan && (
-        <p role="status" className="pulse-once mt-8 inline-block bg-ok px-4 py-2 font-semibold text-white">
-          Suunnitelma tallennettu. Sijaiset näkevät keikat puhelimessaan, ja viestit ovat alla.
-        </p>
-      )}
-
-      {error && (
-        <p role="alert" className="mt-6 font-semibold text-signal">
-          {error}
-          {error.startsWith("Kirjaudu") && (
-            <>
-              {" "}
-              <a href="/login" className="underline">
-                Kirjaudu uudelleen
-              </a>
-            </>
-          )}
-        </p>
-      )}
-
-      <div className={`mt-10 grid gap-10 ${plan ? "lg:grid-cols-[1fr_26rem]" : ""}`}>
-        <section aria-label="Päivän keikat">
-          <h2 className="mb-3 text-xl font-bold">Päivän keikat</h2>
-          <Timeline
-            date={date}
-            cleaners={cleaners}
-            customers={customerById}
-            visits={visits}
-            absentIds={absentIds}
-            cleanerName={cleanerName}
-          />
-          <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
-            <span><span className="stripe mr-1 inline-block h-3 w-5 border-2 border-signal align-middle" />ilman tekijää</span>
-            <span><span className="mr-1 inline-block h-3 w-5 bg-sub align-middle" />sijainen</span>
-          </p>
-
-          <div className="mt-6 flex flex-wrap items-center gap-3 text-sm">
-            <label htmlFor="sick" className="font-semibold">Merkitse sairaaksi</label>
-            <select
-              id="sick"
-              value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              className="min-h-11 border-2 border-ink bg-white px-2"
-            >
-              {cleaners.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <button onClick={() => reportSick(selected, "ui")} disabled={busy} className="press min-h-11 border-2 border-ink px-3 font-semibold">
-              Laske ehdotus
-            </button>
-          </div>
-        </section>
-
-        {plan && (
-          <aside>
-            <PlanPanel
-              plan={plan}
-              visits={visitById}
-              customers={customerById}
-              cleanerName={cleanerName}
-              onAccept={accept}
-              onCancel={() => setPlan(null)}
-              busy={busy}
-            />
-          </aside>
-        )}
-      </div>
-
-      {waiting.length > 0 && (
-        <section className="mt-12">
-          <h2 className="text-xl font-bold">Siirrot odottavat asiakkaan vastausta</h2>
-          <ul className="mt-3 space-y-1">
-            {waiting.map((v) => {
-              const c = customerById.get(v.customerId)!;
-              return (
-                <li key={v.id}>
-                  <b>{c.name}</b>, {c.district}: {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {cleanerName(v.cleanerId)}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      {outbox.length > 0 && (
-        <section className="mt-12">
-          <h2 className="text-xl font-bold">Lähtevät viestit</h2>
-          <p className="text-sm text-muted">Demossa viestejä ei lähetetä. Näin ne näkyisivät vastaanottajalle.</p>
-          <ul className="mt-4 grid gap-6 md:grid-cols-2">
-            {outbox.map((m, i) => (
-              <li key={m.id} className="enter" style={{ animationDelay: `${Math.min(i, 10) * 30}ms` }}>
-                <div className="text-sm text-muted">
-                  {CHANNEL[m.channel]} → {m.recipient}
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="min-w-0 space-y-6">
+            <Card>
+              <CardHeader
+                title="Päivän keikat"
+                sub={
+                  <span className="flex flex-wrap gap-x-4 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="stripe inline-block h-3 w-4 rounded-sm border border-signal" />
+                      ilman tekijää
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-4 rounded-sm bg-primary" />
+                      sijainen
+                    </span>
+                  </span>
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <label htmlFor="sick" className="hidden text-sm whitespace-nowrap text-muted sm:block">
+                    Merkitse sairaaksi
+                  </label>
+                  <select
+                    id="sick"
+                    value={selected}
+                    onChange={(e) => setSelected(e.target.value)}
+                    className="min-h-10 rounded-lg border border-line bg-surface px-2 text-sm"
+                  >
+                    {cleaners.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button onClick={() => reportSick(selected, "ui")} disabled={busy} className={buttonClass("secondary")}>
+                    Laske ehdotus
+                  </button>
                 </div>
-                <p className="mt-1">{m.body}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </main>
+              </CardHeader>
+              <Timeline
+                date={date}
+                cleaners={cleaners}
+                customers={customerById}
+                visits={visits}
+                absentIds={absentIds}
+                cleanerName={cleanerName}
+              />
+            </Card>
+
+            {waiting.length > 0 && (
+              <section aria-labelledby="waiting-title">
+                <h2 id="waiting-title" className="text-base font-semibold">
+                  Siirrot odottavat asiakkaan vastausta
+                </h2>
+                <ul className="mt-3 divide-y divide-line border-y border-line">
+                  {waiting.map((v) => {
+                    const c = customerById.get(v.customerId)!;
+                    return (
+                      <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                        <span>
+                          <b>{c.name}</b>, {c.district}
+                        </span>
+                        <span className="text-muted">
+                          Ehdotettu {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {cleanerName(v.cleanerId)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          <div className="space-y-6 xl:sticky xl:top-22">
+            {plan ? (
+              <PlanPanel
+                plan={plan}
+                visits={visitById}
+                customers={customerById}
+                cleanerName={cleanerName}
+                onAccept={accept}
+                onCancel={() => setPlan(null)}
+                busy={busy}
+              />
+            ) : (
+              <section aria-labelledby="outbox-title">
+                <h2 id="outbox-title" className="text-base font-semibold">
+                  Lähtevät viestit
+                </h2>
+                <p className="text-sm text-muted">Demossa viestejä ei lähetetä. Näin ne näkyisivät vastaanottajalle.</p>
+                {outbox.length === 0 ? (
+                  <p className="mt-6 text-sm text-muted">Ei viestejä vielä. Ne syntyvät, kun hyväksyt ehdotuksen.</p>
+                ) : (
+                  <ul className="mt-4 max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+                    {outbox.map((m) => {
+                      const { label, Icon } = CHANNEL[m.channel];
+                      const internal = m.channel === "internal";
+                      return (
+                        <li key={m.id}>
+                          <div className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+                            <Icon />
+                            <span>
+                              {label}: <span className="font-medium text-ink">{m.recipient}</span>
+                            </span>
+                          </div>
+                          <p
+                            className={`rounded-xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed ${
+                              internal ? "bg-primary-soft" : "bg-surface"
+                            }`}
+                          >
+                            {m.body}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
