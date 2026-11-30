@@ -14,7 +14,7 @@ viestejä lähetetä oikeasti.
 | Työnjohtaja | `tyonjohtaja@keikkajako.demo` | `Keikkajako-demo-2026` |
 | Siivooja (Sanna) | `sanna@keikkajako.demo` | `Keikkajako-demo-2026` |
 
-Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin välilehtiin.
+Kirjautumissivun "Demotunnukset"-napit kirjaavat suoraan sisään. Roolit voi avata vierekkäisiin välilehtiin.
 
 ---
 

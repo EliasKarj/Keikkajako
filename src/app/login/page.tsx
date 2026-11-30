@@ -1,105 +1,138 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar, LogoMark } from "../ui";
+import { LogoMark, buttonClass } from "../ui";
 
-const USERS = [
-  {
-    email: "tyonjohtaja@keikkajako.demo",
-    role: "supervisor" as const,
-    name: "Työnjohtaja",
-    initials: "Työn johtaja",
-    hint: "Koko päivän keikat, sairastumiset ja ehdotukset",
-    to: "/",
-  },
-  {
-    email: "sanna@keikkajako.demo",
-    role: "cleaner" as const,
-    name: "Sanna L., siivooja",
-    initials: "Sanna L",
-    hint: "Puhelinnäkymä: omat keikat päivittyvät heti",
-    to: "/siivooja",
-  },
+const DEMO_PASSWORD = "Keikkajako-demo-2026";
+const DEMO_ACCOUNTS = [
+  { label: "Työnjohtaja", email: "tyonjohtaja@keikkajako.demo" },
+  { label: "Siivooja (Sanna)", email: "sanna@keikkajako.demo" },
 ];
-const PASSWORD = "Keikkajako-demo-2026";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function login(u: (typeof USERS)[number]) {
-    setBusy(u.email);
+  /**
+   * Each role has its own session cookie (see lib/supabase/cookie.ts), so we first sign in as a
+   * supervisor-side session, read the role from the profile, and move cleaners to their own cookie.
+   */
+  async function signIn(mail: string, pass: string) {
+    setBusy(true);
     setError(null);
-    const { error } = await createClient(u.role).auth.signInWithPassword({ email: u.email, password: PASSWORD });
-    if (error) {
-      setError("Kirjautuminen epäonnistui. Yritä hetken päästä uudelleen.");
-      setBusy(null);
-      return;
+    try {
+      const supervisor = createClient("supervisor");
+      const { data, error } = await supervisor.auth.signInWithPassword({ email: mail, password: pass });
+      if (error || !data.user) {
+        setError("Sähköposti tai salasana on väärin.");
+        return;
+      }
+      const { data: profile } = await supervisor.from("profiles").select("role").eq("user_id", data.user.id).single();
+      if (profile?.role === "cleaner") {
+        await supervisor.auth.signOut({ scope: "local" });
+        await createClient("cleaner").auth.signInWithPassword({ email: mail, password: pass });
+        router.push("/siivooja");
+      } else if (profile?.role === "supervisor") {
+        router.push("/");
+      } else {
+        await supervisor.auth.signOut({ scope: "local" });
+        setError("Tunnuksella ei ole käyttöoikeutta. Ota yhteyttä työnjohtoon.");
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError("Kirjautuminen ei onnistunut. Tarkista verkkoyhteys ja yritä uudelleen.");
+    } finally {
+      setBusy(false);
     }
-    router.push(u.to);
-    router.refresh();
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    signIn(email.trim(), password);
+  }
+
+  function signInAsDemo(mail: string) {
+    setEmail(mail);
+    setPassword(DEMO_PASSWORD);
+    signIn(mail, DEMO_PASSWORD);
   }
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-2">
+    <main className="grid min-h-screen lg:grid-cols-[1fr_1fr]">
       <section className="flex flex-col justify-between bg-ink px-8 py-10 text-white sm:px-14 sm:py-14">
         <div className="flex items-center gap-3">
           <LogoMark className="h-8 w-8 [&>rect:first-child]:fill-white [&>rect:not(:first-child)]:fill-ink" />
           <span className="text-lg font-semibold">Keikkajako</span>
         </div>
-        <div className="my-16 max-w-lg">
-          <h1 className="text-3xl leading-tight font-semibold text-balance sm:text-4xl">Klo 6.45 siivooja ilmoittaa sairastuneensa. Kuka hoitaa hänen keikkansa?</h1>
-          <p className="mt-5 text-lg text-[#c9d4cf]">
-            Keikkajako ehdottaa sijaisen jokaiselle keikalle, perustelee valinnan euroina ja kertoo, kenelle pitää soittaa.
-            Työnjohtaja hyväksyy, ja viestit asiakkaille ja sijaisille ovat valmiina.
-          </p>
+        <div className="my-10 max-w-md sm:my-16">
+          <h1 className="text-3xl leading-tight font-semibold text-balance sm:text-4xl">
+            Päivän keikat, sijaiset ja asiakasviestit yhdessä paikassa
+          </h1>
+          <p className="mt-4 text-[#c9d4cf]">Työnjohdon ja siivoojien yhteinen työkalu.</p>
         </div>
-        <p className="text-sm text-[#9fb0a9]">
-          Demo Kotova Oy:n ennakkotehtävään. Kaikki tiedot ovat kuvitteellisia, eikä viestejä lähetetä oikeasti.
-        </p>
+        <p className="text-sm text-[#9fb0a9]">Demoympäristö. Kaikki tiedot ovat kuvitteellisia.</p>
       </section>
 
       <section className="flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-md">
-          <h2 className="text-2xl font-semibold">Kirjaudu demoon</h2>
-          <p className="mt-1 text-muted">Valitse rooli. Roolit voi avata vierekkäisiin välilehtiin.</p>
+        <div className="w-full max-w-sm">
+          <h2 className="text-2xl font-semibold">Kirjaudu sisään</h2>
 
-          <div className="mt-8 space-y-3">
-            {USERS.map((u) => (
-              <button
-                key={u.email}
-                onClick={() => login(u)}
-                disabled={busy !== null}
-                className="press flex w-full items-center gap-4 rounded-xl border border-line bg-surface p-4 text-left hover:border-primary disabled:opacity-60"
-              >
-                <Avatar name={u.initials} tone={u.role === "supervisor" ? "neutral" : "primary"} />
-                <span className="flex-1">
-                  <span className="block font-semibold">{busy === u.email ? "Kirjaudutaan…" : u.name}</span>
-                  <span className="block text-sm text-muted">{u.hint}</span>
-                </span>
-              </button>
-            ))}
+          <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+            <div>
+              <label htmlFor="email" className="block text-sm font-medium">
+                Sähköposti
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-surface px-3"
+              />
+            </div>
+            <div>
+              <label htmlFor="password" className="block text-sm font-medium">
+                Salasana
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-surface px-3"
+              />
+            </div>
+            {error && (
+              <p role="alert" className="rounded-lg bg-signal-soft px-3 py-2 text-sm text-signal">
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={busy || !email || !password} className={`${buttonClass("primary", "lg")} w-full`}>
+              {busy ? "Kirjaudutaan…" : "Kirjaudu"}
+            </button>
+            <p className="text-sm text-muted">Unohtuiko salasana? Ota yhteyttä työnjohtoon.</p>
+          </form>
+
+          <div className="mt-10 border-t border-line pt-6">
+            <p className="text-sm font-medium">Demotunnukset</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {DEMO_ACCOUNTS.map((a) => (
+                <button key={a.email} type="button" onClick={() => signInAsDemo(a.email)} disabled={busy} className={buttonClass("secondary")}>
+                  {a.label}
+                </button>
+              ))}
+            </div>
           </div>
-          {error && (
-            <p role="alert" className="mt-4 rounded-lg bg-signal-soft px-4 py-3 text-sm text-signal">
-              {error}
-            </p>
-          )}
-
-          <details className="mt-8 text-sm">
-            <summary className="cursor-pointer text-muted">Tunnukset käsin kirjautumiseen</summary>
-            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt className="text-muted">Työnjohtaja</dt>
-              <dd>tyonjohtaja@keikkajako.demo</dd>
-              <dt className="text-muted">Siivooja</dt>
-              <dd>sanna@keikkajako.demo</dd>
-              <dt className="text-muted">Salasana</dt>
-              <dd>{PASSWORD}</dd>
-            </dl>
-          </details>
         </div>
       </section>
     </main>
