@@ -28,3 +28,6 @@ export interface OutboxView {
 
 export const eur = (n: number) =>
   n.toLocaleString("fi-FI", { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 === 0 ? 0 : 2 });
+
+export const fmtNumber = (n: number, decimals = 1) =>
+  n.toLocaleString("fi-FI", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });

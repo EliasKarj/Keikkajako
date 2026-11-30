@@ -84,7 +84,7 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
           return (
             <li key={v.id} className={`border-l-4 pl-4 ${isNew ? "enter border-sub" : "border-ink"}`}>
               {isNew && <div className="text-sm font-semibold text-sub">Uusi keikka – sijaisuus</div>}
-              <div className="text-2xl font-bold tabular-nums">
+              <div className="text-2xl font-bold">
                 {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)}
               </div>
               <div className="text-lg">

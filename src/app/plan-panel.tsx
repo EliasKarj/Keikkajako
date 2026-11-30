@@ -1,6 +1,6 @@
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer, Plan, Visit } from "@/lib/planner/types";
-import { eur } from "@/lib/view";
+import { eur, fmtNumber } from "@/lib/view";
 
 interface Props {
   plan: Plan;
@@ -15,6 +15,10 @@ interface Props {
 export default function PlanPanel({ plan, visits, customers, cleanerName, onAccept, onCancel, busy }: Props) {
   const s = plan.summary;
   const absent = cleanerName(plan.absentCleanerId);
+  const contacts = s.doorConfirmations + s.reschedules;
+  const moved = plan.reschedules.filter((r) => r.proposal);
+  const unresolved = plan.reschedules.length - moved.length;
+  const movedValue = moved.reduce((sum, r) => sum + (visits.get(r.visitId)?.price ?? 0), 0);
 
   if (s.affectedVisits === 0) {
     return (
@@ -34,33 +38,32 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
         Ehdotus: {absent} sairastui
       </h2>
 
-      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 tabular-nums">
-        <div>
-          <dt className="text-sm text-muted">Keikat hoidossa tänään</dt>
-          <dd className="text-4xl font-bold">
-            {plan.assignments.length}/{s.affectedVisits}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">Liikevaihto pelastettu</dt>
-          <dd className="text-4xl font-bold text-ok">{eur(s.revenueKept)}</dd>
-          <dd className="text-sm text-muted">vaarassa {eur(s.revenueAtRisk)}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">Lisäkustannus</dt>
-          <dd className="text-2xl font-bold">{eur(s.extraCostEur)}</dd>
-          <dd className="text-sm text-muted">
-            {s.extraKm.toFixed(1)} km, {s.extraTravelMin} min ajoa
-          </dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">Vaatii yhteydenoton</dt>
-          <dd className="text-2xl font-bold text-signal">{s.doorConfirmations + s.reschedules}</dd>
-          <dd className="text-sm text-muted">
-            {s.doorConfirmations} oven varmistus, {s.reschedules} siirto
-          </dd>
-        </div>
-      </dl>
+      {/* Order follows what the supervisor has to do at 6.45: first who to contact, then the
+          state of the visits. Euros are context, not the headline (they do not change the choice). */}
+      <div className="mt-5">
+        <p className="text-sm text-muted">Vaatii yhteydenoton</p>
+        <p className={`text-5xl font-bold ${contacts > 0 ? "text-signal" : "text-ok"}`}>{contacts}</p>
+        {contacts > 0 && (
+          <ul className="mt-1">
+            {s.doorConfirmations > 0 && <li>{s.doorConfirmations} × oven avauksen varmistus</li>}
+            {s.reschedules > 0 && <li>{s.reschedules} × uuden ajan sopiminen asiakkaan kanssa</li>}
+          </ul>
+        )}
+      </div>
+
+      <p className="mt-5 text-lg">
+        <b>{plan.assignments.length}</b> hoidossa tänään · <b>{moved.length}</b> siirtyy
+        {unresolved > 0 && (
+          <>
+            {" "}
+            · <b className="text-signal">{unresolved}</b> ilman uutta aikaa
+          </>
+        )}
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        Järjestelyn lisäkustannus {eur(s.extraCostEur)} ({fmtNumber(s.extraKm)} km, {s.extraTravelMin} min ajoa).
+        Keikkojen arvo {eur(s.revenueKept)} tänään{movedValue > 0 ? `, ${eur(movedValue)} siirtyy` : ""}.
+      </p>
 
       <ol className="mt-8 space-y-6">
         {plan.assignments.map((a, i) => {
