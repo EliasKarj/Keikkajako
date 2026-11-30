@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { customerFromRow, type CustomerRow, type VisitRow } from "@/lib/db/mappers";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/planner/time";
@@ -26,6 +26,10 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
   const [customers, setCustomers] = useState<Map<string, Customer>>(new Map());
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [live, setLive] = useState<"connecting" | "live" | "offline">("connecting");
+  const knownIds = useRef<Set<string> | null>(null);
 
   const load = useCallback(async () => {
     const db = createClient("cleaner");
@@ -35,14 +39,20 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
       db.from("customers").select("*"),
       db.from("cleaners").select("name").eq("id", cleanerId).single(),
     ]);
+    // A failed query must never look like "no visits today"
+    if (v.error || c.error || me.error) {
+      setLoadError(true);
+      return;
+    }
     const next = (v.data ?? []).map((r) => visitViewFromRow(r as VisitRow));
-    setVisits((prev) => {
-      const known = new Set(prev.map((x) => x.id));
-      if (prev.length > 0) setFresh(new Set(next.filter((x) => !known.has(x.id)).map((x) => x.id)));
-      return next;
-    });
+    // Highlight visits that appeared after the first load
+    if (knownIds.current) setFresh(new Set(next.filter((x) => !knownIds.current!.has(x.id)).map((x) => x.id)));
+    knownIds.current = new Set(next.map((x) => x.id));
+    setVisits(next);
     setCustomers(new Map((c.data ?? []).map((r) => [r.id, customerFromRow(r as CustomerRow)])));
     setName(me.data?.name ?? "");
+    setLoadError(false);
+    setLoaded(true);
   }, [cleanerId, date]);
 
   useEffect(() => {
@@ -50,9 +60,16 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
     const channel = db
       .channel("own-visits")
       .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => load())
-      // Load once the subscription is live, so no change between load and subscribe is missed
+      // Load when the subscription is live, so no change between load and subscribe is missed.
+      // If realtime cannot connect (blocked websocket, proxy), still load once and say so.
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") load();
+        if (status === "SUBSCRIBED") {
+          setLive("live");
+          load();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setLive("offline");
+          load();
+        }
       });
     return () => {
       db.removeChannel(channel);
@@ -90,6 +107,20 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
           </div>
         </div>
 
+        {loadError && (
+          <div role="alert" className="mt-6 rounded-xl bg-signal-soft p-4 text-sm text-signal">
+            Keikkoja ei saatu ladattua. Tarkista verkkoyhteys.{" "}
+            <button onClick={load} className="font-semibold underline">
+              Yritä uudelleen
+            </button>
+          </div>
+        )}
+        {live === "offline" && !loadError && (
+          <p className="mt-6 rounded-xl bg-signal-soft p-3 text-sm text-signal">
+            Reaaliaikainen päivitys ei ole käytössä. Päivitä sivu nähdäksesi muutokset.
+          </p>
+        )}
+
         <ol className="mt-6 space-y-3">
           {visits.map((v) => {
             const c = customers.get(v.customerId);
@@ -109,7 +140,7 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
                   <span className="text-xl font-semibold">
                     {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)}
                   </span>
-                  <span className="text-sm text-muted">{v.durationMin / 60} h</span>
+                  <span className="text-sm text-muted">{(v.durationMin / 60).toLocaleString("fi-FI")} h</span>
                 </div>
                 <div className="mt-0.5">
                   {c.name}, {c.district}
@@ -127,9 +158,14 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
               </li>
             );
           })}
-          {visits.length === 0 && <li className="rounded-xl border border-line bg-surface p-6 text-center text-muted">Ei keikkoja tänään.</li>}
+          {!loaded && !loadError && <li className="p-6 text-center text-muted">Ladataan keikkoja…</li>}
+          {loaded && visits.length === 0 && (
+            <li className="rounded-xl border border-line bg-surface p-6 text-center text-muted">Ei keikkoja tänään.</li>
+          )}
         </ol>
-        <p className="mt-8 text-center text-xs text-muted">Näkymä päivittyy itsestään, kun työnjohto hyväksyy muutoksen.</p>
+        {live === "live" && (
+          <p className="mt-8 text-center text-xs text-muted">Näkymä päivittyy itsestään, kun työnjohto hyväksyy muutoksen.</p>
+        )}
       </main>
     </div>
   );

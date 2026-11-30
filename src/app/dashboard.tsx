@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
+import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
 import PlanPanel from "./plan-panel";
@@ -53,10 +54,11 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   const waiting = visits.filter((v) => v.status === "needs_reschedule");
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
+  const workingCount = cleaners.filter((c) => c.workDays.includes(isoWeekday(date)) && !absentIds.includes(c.id)).length;
   const todayCount = visits.filter((v) => v.date === date && v.status !== "needs_reschedule").length;
 
   // Guided demo: 1 = report, 2 = review, 3 = done
-  const step = scenarioDone ? 3 : scenarioReported || plan ? 2 : 1;
+  const step = scenarioDone ? 3 : scenarioReported || plan?.absentCleanerId === SCENARIO_CLEANER ? 2 : 1;
 
   async function call(url: string, init?: RequestInit) {
     setBusy(true);
@@ -64,6 +66,12 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     try {
       const res = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
       const json = await res.json();
+      if (res.status === 409 && json.plan) {
+        // The situation changed after the preview: show the fresh plan instead of writing the old one
+        setPlan(json.plan);
+        setError(json.error);
+        return null;
+      }
       if (!res.ok) throw new Error(json.error ?? "Virhe");
       return json;
     } catch (e) {
@@ -74,10 +82,11 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     }
   }
 
-  async function reportSick(cleanerId: string, source: "sms" | "ui") {
+  /** The guided scenario: an incoming SMS is a real notice, so it is recorded at once. */
+  async function receiveSms(cleanerId: string) {
     const json = await call("/api/absences", {
       method: "POST",
-      body: JSON.stringify({ cleanerId, date, source, reason: source === "sms" ? "Tekstiviesti klo 6.45: sairas" : null }),
+      body: JSON.stringify({ cleanerId, date, source: "sms", reason: "Tekstiviesti klo 6.45: sairas" }),
     });
     if (json) {
       setPlan(json.plan);
@@ -94,7 +103,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     if (!plan) return;
     const json = await call("/api/plan", {
       method: "POST",
-      body: JSON.stringify({ cleanerId: plan.absentCleanerId, date }),
+      body: JSON.stringify({ cleanerId: plan.absentCleanerId, date, signature: planSignature(plan) }),
     });
     if (json) {
       setPlan(null);
@@ -124,7 +133,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     step === 1
       ? `Klo 6.45 ${scenarioName} ilmoittaa olevansa sairas. Hänellä on tänään kolme keikkaa.`
       : step === 2
-        ? `${scenarioName} on sairas. ${capitalize(numberWord(open || 3))} keikkaa on ilman tekijää.`
+        ? `${scenarioName} on sairas. ${capitalize(numberWord(open))} ${open === 1 ? "keikka on" : "keikkaa on"} ilman tekijää.`
         : `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit asiakkaille ja sijaisille ovat valmiina.`;
 
   return (
@@ -164,7 +173,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
       <section className="border-b border-line bg-surface">
         <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10">
           <p className="text-muted">
-            {longDate(date)}. Työssä {cleaners.length - absentIds.length} siivoojaa, {todayCount} keikkaa.
+            {longDate(date)}. Työssä {workingCount} siivoojaa, {todayCount} keikkaa.
           </p>
           <h1 aria-live="polite" className="mt-2 max-w-4xl text-3xl leading-[1.15] font-semibold text-balance sm:text-[2.6rem]">
             {headline}
@@ -192,7 +201,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
             </ol>
             <div className="shrink-0">
               {step === 1 && (
-                <button onClick={() => reportSick(SCENARIO_CLEANER, "sms")} disabled={busy} className={buttonClass("primary", "lg")}>
+                <button onClick={() => receiveSms(SCENARIO_CLEANER)} disabled={busy} className={buttonClass("primary", "lg")}>
                   {busy ? "Lasketaan ehdotusta…" : "Vastaanota Liisan sairastumisilmoitus"}
                 </button>
               )}
@@ -201,7 +210,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                   Näytä ehdotus
                 </button>
               )}
-              {step === 2 && plan && <p className="text-sm text-muted">Tarkista ehdotus ja hyväksy se oikealla.</p>}
+              {plan && step !== 3 && <p className="text-sm text-muted">Tarkista ehdotus ja hyväksy se oikealla.</p>}
               {step === 3 && (
                 <button onClick={reset} disabled={busy} className={buttonClass("secondary", "lg")}>
                   Aloita demo alusta
@@ -279,7 +288,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                       </option>
                     ))}
                   </select>
-                  <button onClick={() => reportSick(selected, "ui")} disabled={busy} className={buttonClass("secondary")}>
+                  <button onClick={() => showPlan(selected)} disabled={busy} className={buttonClass("secondary")}>
                     Laske ehdotus
                   </button>
                 </div>
@@ -308,7 +317,9 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                           <b>{c.name}</b>, {c.district}
                         </span>
                         <span className="text-muted">
-                          Ehdotettu {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {cleanerName(v.cleanerId)}
+                          {v.cleanerId
+                            ? `Ehdotettu ${fmtDate(v.date)} klo ${fmtTime(v.startMin)}, ${cleanerName(v.cleanerId)}`
+                            : "Uusi aika sovitaan asiakkaan kanssa"}
                         </span>
                       </li>
                     );

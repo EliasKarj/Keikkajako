@@ -29,8 +29,16 @@ export function handleError(e: unknown) {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function parseDate(value: unknown, fallback: string): string {
   if (value === undefined || value === null || value === "") return fallback;
-  if (typeof value !== "string" || !DATE_RE.test(value)) throw new HttpError(400, "Päivämäärä muodossa YYYY-MM-DD");
-  return value;
+  // The regex alone would accept 2026-13-45; round-tripping through Date rejects impossible dates
+  const ok =
+    typeof value === "string" &&
+    DATE_RE.test(value) &&
+    (() => {
+      const d = new Date(`${value}T12:00:00Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+    })();
+  if (!ok) throw new HttpError(400, "Päivämäärä muodossa YYYY-MM-DD");
+  return value as string;
 }
 
 export function parseId(value: unknown, name: string): string {

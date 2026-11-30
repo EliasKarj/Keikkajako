@@ -37,7 +37,9 @@ export interface VisitRow {
   status: Visit["status"];
   original_cleaner_id: string | null;
   original_start_time: string | null;
+  original_date?: string | null;
   needs_door_confirmation: boolean;
+  updated_at?: string;
 }
 
 export interface HistoryRow {
@@ -107,7 +109,9 @@ export const visitToRow = (v: Visit): VisitRow => ({
   status: v.status,
   original_cleaner_id: null,
   original_start_time: null,
+  original_date: null,
   needs_door_confirmation: false,
+  updated_at: new Date().toISOString(),
 });
 
 export const visitFromRow = (r: VisitRow): Visit => ({

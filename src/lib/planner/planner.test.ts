@@ -212,3 +212,82 @@ describe("planAbsence", () => {
     expect(plan.summary.affectedVisits).toBe(0);
   });
 });
+
+describe("planAbsence: several absences (code review findings)", () => {
+  const customers = [cust("A", KALLIO), cust("B", TOOLO), cust("C", LAUTTASAARI), cust("D", VUOSAARI)];
+
+  it("never proposes a cleaner who is also absent that day", () => {
+    // "liisa" is already sick and her day is empty, so she would be the cheapest substitute
+    const cleaners = [cleaner("liisa", KALLIO), cleaner("sanna", KALLIO), cleaner("matti", TOOLO)];
+    const visits = [visit("v1", "A", "sanna", 9)];
+    const plan = planAbsence({
+      date: DATE,
+      absentCleanerId: "sanna",
+      cleaners,
+      customers,
+      visits,
+      history: {},
+      absences: [{ cleanerId: "liisa", date: DATE }],
+    });
+    expect(plan.assignments).toHaveLength(1);
+    expect(plan.assignments[0].chosen.cleanerId).toBe("matti");
+  });
+
+  it("does not propose an absent cleaner for a reschedule on the day they are absent", () => {
+    const cleaners = [cleaner("sick", KALLIO), cleaner("near", KALLIO)];
+    const visits = [visit("v1", "A", "sick", 9), visit("busy", "B", "near", 8, { durationMin: 540 })];
+    const plan = planAbsence({
+      date: DATE,
+      absentCleanerId: "sick",
+      cleaners,
+      customers: customers.map((c) => (c.id === "A" ? { ...c, regularCleanerId: "sick" } : c)),
+      visits,
+      history: {},
+      absences: [{ cleanerId: "sick", date: "2026-12-04" }], // sick again on Friday
+    });
+    expect(plan.reschedules[0].proposal?.date).toBe("2026-12-04");
+    expect(plan.reschedules[0].proposal?.cleanerId).toBe("near");
+  });
+
+  it("does not double-book reschedule proposals made in the same plan", () => {
+    // Nobody can take either visit today; tomorrow only "near" works, so both proposals
+    // must not overlap or ignore travel between them.
+    const cleaners = [cleaner("sick", KALLIO), cleaner("near", KALLIO, { workDays: [4, 5] })];
+    const visits = [
+      visit("v1", "A", "sick", 9, { durationMin: 120 }), // Kallio 9–11
+      visit("v2", "D", "sick", 11, { durationMin: 120 }), // Vuosaari 11–13
+      visit("busy", "B", "near", 8, { durationMin: 540 }),
+    ];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {}, absences: [] });
+    const props = plan.reschedules.map((r) => r.proposal).filter((p) => p !== null);
+    const sameSlot = props.filter((p) => p!.date === props[0]!.date && p!.cleanerId === props[0]!.cleanerId);
+    // If both landed on the same cleaner and day, the second one must leave room for travel
+    if (sameSlot.length === 2) {
+      const [a, b] = [...sameSlot].sort((x, y) => x!.startMin - y!.startMin);
+      expect(b!.startMin).toBeGreaterThanOrEqual(a!.startMin + 120 + 20);
+    }
+    expect(props).toHaveLength(2);
+  });
+
+  it("treats an earlier reschedule proposal as booked", () => {
+    const cleaners = [cleaner("sick", KALLIO), cleaner("near", KALLIO, { workDays: [4, 5] })];
+    const visits = [
+      visit("v1", "A", "sick", 9, { durationMin: 120 }),
+      visit("busy", "B", "near", 8, { durationMin: 540 }),
+      // An earlier plan already offered "near" Friday 9–11 to another customer
+      visit("offered", "C", "near", 9, { durationMin: 120, date: "2026-12-04", status: "needs_reschedule" }),
+    ];
+    // "sick" is off on Friday too, so only "near" could take Friday – but that slot is already offered
+    const plan = planAbsence({
+      date: DATE,
+      absentCleanerId: "sick",
+      cleaners,
+      customers,
+      visits,
+      history: {},
+      absences: [{ cleanerId: "sick", date: "2026-12-04" }],
+    });
+    const p = plan.reschedules[0].proposal;
+    expect(!(p?.date === "2026-12-04" && p?.cleanerId === "near")).toBe(true);
+  });
+});

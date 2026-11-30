@@ -44,6 +44,18 @@ describe("buildMessages (demo scenario)", () => {
     expect(internal.body).toMatch(/allergikkokoti/);
   });
 
+  it("only says 'regular cleaner' when the absent cleaner really is the customer's regular one", () => {
+    const sanna = plan.assignments[0];
+    const customer = data.customers.find((c) => c.id === data.visits.find((v) => v.id === sanna.visitId)!.customerId)!;
+    const asRegular = buildMessages(plan, data.visits, data.customers, data.cleaners).find((m) => m.visitId === sanna.visitId && m.channel !== "internal");
+    const notRegular = buildMessages(plan, data.visits, data.customers.map((c) => (c.id === customer.id ? { ...c, regularCleanerId: "matti" } : c)), data.cleaners).find(
+      (m) => m.visitId === sanna.visitId && m.channel !== "internal",
+    );
+    expect(asRegular?.body).toMatch(/^Hei! Vakiosiivoojasi/);
+    expect(notRegular?.body).toMatch(/^Hei! Siivoojasi/);
+    expect(notRegular?.body).not.toMatch(/palaa seuraavalla kerralla/);
+  });
+
   it("does not impersonate the company in customer messages", () => {
     for (const m of messages) expect(m.body).not.toMatch(/Kotova/);
   });

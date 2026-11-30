@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateDemoData } from "@/lib/demo/generate";
 import { buildMessages } from "@/lib/planner/messages";
-import { planAbsence } from "@/lib/planner/planner";
+import { planAbsence, planSignature } from "@/lib/planner/planner";
 import { addDays } from "@/lib/planner/time";
 import type { Plan } from "@/lib/planner/types";
 import {
@@ -34,7 +34,7 @@ function check<T>(res: { data: T; error: { message: string } | null }, what: str
 
 /** Everything the planner needs: the absence day plus two weeks ahead for rescheduling. */
 export async function loadWorld(db: SupabaseClient, fromDate: string) {
-  const [cleaners, customers, visits, history] = await Promise.all([
+  const [cleaners, customers, visits, history, absences] = await Promise.all([
     db.from("cleaners").select("*"),
     db.from("customers").select("*"),
     db
@@ -43,12 +43,17 @@ export async function loadWorld(db: SupabaseClient, fromDate: string) {
       .gte("date", fromDate)
       .lte("date", addDays(fromDate, 14)),
     db.from("visit_history").select("*"),
+    db.from("absences").select("cleaner_id, date").gte("date", fromDate).lte("date", addDays(fromDate, 14)),
   ]);
   return {
     cleaners: check(cleaners, "cleaners").map((r) => cleanerFromRow(r as CleanerRow)),
     customers: check(customers, "customers").map((r) => customerFromRow(r as CustomerRow)),
     visits: check(visits, "visits").map((r) => visitFromRow(r as VisitRow)),
     history: historyFromRows(check(history, "history") as HistoryRow[]),
+    absences: (check(absences, "absences") as { cleaner_id: string; date: string }[]).map((a) => ({
+      cleanerId: a.cleaner_id,
+      date: a.date,
+    })),
   };
 }
 
@@ -58,79 +63,106 @@ export async function previewPlan(db: SupabaseClient, cleanerId: string, date: s
 }
 
 /**
- * Recomputes the plan from the current database state and writes it.
- * Recomputing (instead of trusting a plan sent by the browser) means the client cannot
- * smuggle in an assignment that breaks the rules, and the plan is never stale.
+ * Recomputes the plan from the current database state and writes it in one transaction.
+ *
+ * - Recomputing (instead of trusting a plan sent by the browser) means the client cannot smuggle
+ *   in an assignment that breaks the rules.
+ * - `expectedSignature` is the fingerprint of the plan the supervisor saw. If the data changed in
+ *   between and the new plan differs, nothing is written and the fresh plan is returned (HTTP 409).
+ * - The write itself is the SQL function apply_plan: a lock serialises concurrent accepts, and it
+ *   fails if any visit has changed since it was read.
  */
-export async function applyPlan(db: SupabaseClient, cleanerId: string, date: string, actor: string) {
+export async function applyPlan(
+  db: SupabaseClient,
+  cleanerId: string,
+  date: string,
+  actor: string,
+  expectedSignature: string | null,
+  source: "ui" | "sms" | "webhook" = "ui",
+) {
   const world = await loadWorld(db, date);
   const plan = planAbsence({ date, absentCleanerId: cleanerId, ...world });
+  if (expectedSignature !== null && planSignature(plan) !== expectedSignature) {
+    throw new StalePlanError(plan);
+  }
+  const { error } = await db.rpc("apply_plan", { p: buildApplyPayload(world, plan, cleanerId, date, actor, source) });
+  if (error?.message.includes("plan_stale")) {
+    throw new StalePlanError(planAbsence({ date, absentCleanerId: cleanerId, ...(await loadWorld(db, date)) }));
+  }
+  if (error) throw new Error(`apply_plan: ${error.message}`);
+  return { plan };
+}
+
+type World = Awaited<ReturnType<typeof loadWorld>>;
+
+/** The JSON the SQL function apply_plan expects. Exported so the SQL can be tested with the real payload. */
+export function buildApplyPayload(
+  world: Pick<World, "visits" | "customers" | "cleaners">,
+  plan: ReturnType<typeof planAbsence>,
+  cleanerId: string,
+  date: string,
+  actor: string,
+  source: "ui" | "sms" | "webhook" = "ui",
+) {
   const byId = new Map(world.visits.map((v) => [v.id, v]));
-
-  for (const a of plan.assignments) {
-    const v = byId.get(a.visitId)!;
-    check(
-      await db
-        .from("visits")
-        .update({
-          cleaner_id: a.chosen.cleanerId,
-          start_time: toPgTime(a.chosen.newStartMin),
-          original_cleaner_id: v.cleanerId,
-          original_start_time: toPgTime(v.startMin),
-          needs_door_confirmation: a.chosen.needsDoorConfirmation,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", v.id),
-      "update visit",
-    );
-  }
-  for (const r of plan.reschedules) {
-    const v = byId.get(r.visitId)!;
-    check(
-      await db
-        .from("visits")
-        .update(
-          r.proposal
-            ? {
-                date: r.proposal.date,
-                start_time: toPgTime(r.proposal.startMin),
-                cleaner_id: r.proposal.cleanerId,
-                // Proposal only: the customer still has to accept, so it stays visible as a reschedule
-                status: "needs_reschedule",
-                original_cleaner_id: v.cleanerId,
-                original_start_time: toPgTime(v.startMin),
-                updated_at: new Date().toISOString(),
-              }
-            : {
-                cleaner_id: null,
-                status: "needs_reschedule",
-                original_cleaner_id: v.cleanerId,
-                updated_at: new Date().toISOString(),
-              },
-        )
-        .eq("id", v.id),
-      "reschedule visit",
-    );
-  }
-
-  const messages = buildMessages(plan, world.visits, world.customers, world.cleaners);
-  if (messages.length > 0) {
-    check(
-      await db.from("outbox").insert(
-        messages.map((m) => ({ visit_id: m.visitId, channel: m.channel, recipient: m.recipient, body: m.body })),
-      ),
-      "outbox",
-    );
-  }
-  check(
-    await db.from("audit_log").insert({
-      actor,
-      action: "plan_applied",
-      payload: { cleanerId, date, summary: plan.summary },
+  const updates = [
+    ...plan.assignments.map((a) => {
+      const v = byId.get(a.visitId)!;
+      return {
+        id: v.id,
+        cleaner_id: a.chosen.cleanerId,
+        date: v.date,
+        start_time: toPgTime(a.chosen.newStartMin),
+        status: "scheduled",
+        needs_door_confirmation: a.chosen.needsDoorConfirmation,
+        original_start_time: toPgTime(v.startMin),
+      };
     }),
-    "audit",
-  );
-  return { plan, messages };
+    ...plan.reschedules.map((r) => {
+      const v = byId.get(r.visitId)!;
+      return {
+        id: v.id,
+        // A proposal waits for the customer's answer, so it stays visible as a reschedule
+        cleaner_id: r.proposal?.cleanerId ?? null,
+        date: r.proposal?.date ?? v.date,
+        start_time: toPgTime(r.proposal?.startMin ?? v.startMin),
+        status: "needs_reschedule",
+        needs_door_confirmation: false,
+        original_start_time: toPgTime(v.startMin),
+      };
+    }),
+  ];
+  const messages = buildMessages(plan, world.visits, world.customers, world.cleaners);
+  return {
+    absent_cleaner_id: cleanerId,
+    date,
+    actor,
+    source,
+    summary: plan.summary,
+    updates,
+    messages: messages.map((m) => ({ visit_id: m.visitId, channel: m.channel, recipient: m.recipient, body: m.body })),
+  };
+}
+
+/** The JSON the SQL function reset_demo expects. */
+export function buildResetPayload(
+  data: ReturnType<typeof generateDemoData>,
+  profiles: { user_id: string; role: string; cleaner_id: string | null }[],
+) {
+  return {
+    demo_date: data.demoDate,
+    cleaners: data.cleaners.map(cleanerToRow),
+    customers: data.customers.map(customerToRow),
+    visits: data.visits.map(visitToRow),
+    history: historyToRows(data.history),
+    profiles,
+  };
+}
+
+export class StalePlanError extends Error {
+  constructor(public plan: ReturnType<typeof planAbsence>) {
+    super("Tilanne muuttui ehdotuksen jälkeen. Tarkista päivitetty ehdotus ja hyväksy uudelleen.");
+  }
 }
 
 export async function recordAbsence(
@@ -144,7 +176,13 @@ export async function recordAbsence(
   const { data: cleaner, error } = await db.from("cleaners").select("id").eq("id", cleanerId).maybeSingle();
   if (error) throw new Error(`cleaner: ${error.message}`);
   if (!cleaner) throw new HttpError(404, `Tuntematon siivooja: ${cleanerId}`);
-  check(await db.from("absences").insert({ cleaner_id: cleanerId, date, source, reason }), "absence");
+  // One absence per cleaner per day: a repeated SMS or webhook retry is not an error
+  check(
+    await db
+      .from("absences")
+      .upsert({ cleaner_id: cleanerId, date, source, reason }, { onConflict: "cleaner_id,date", ignoreDuplicates: true }),
+    "absence",
+  );
   check(
     await db.from("audit_log").insert({ actor, action: "absence_recorded", payload: { cleanerId, date, source } }),
     "audit",
@@ -162,49 +200,42 @@ export class HttpError extends Error {
 
 /** Is there demo data for this day? Used to regenerate automatically when the data is stale. */
 export async function hasDataFor(db: SupabaseClient, date: string) {
-  const { count } = await db.from("visits").select("id", { count: "exact", head: true }).eq("date", date);
+  const { count, error } = await db.from("visits").select("id", { count: "exact", head: true }).eq("date", date);
+  // A failed query must not look like "no data": that would trigger a reset and wipe the demo
+  if (error) throw new Error(`hasDataFor: ${error.message}`);
   return (count ?? 0) > 0;
 }
 
-/** Wipes all demo data and regenerates it relative to `today`. Also makes sure the demo users exist. */
-export async function resetDemo(db: SupabaseClient, today: string) {
+/**
+ * Wipes all demo data and regenerates it relative to `today`, in one transaction (SQL function
+ * reset_demo). Makes sure the demo users exist first.
+ *
+ * With `onlyIfMissing`, nothing happens if the demo day already has data. The page uses this for
+ * its automatic refresh, so two simultaneous page loads cannot reset over each other.
+ */
+export async function resetDemo(db: SupabaseClient, today: string, opts: { onlyIfMissing?: boolean } = {}) {
   const data = generateDemoData(today);
 
-  // Delete children before parents (foreign keys)
-  check(await db.from("outbox").delete().not("id", "is", null), "wipe outbox");
-  check(await db.from("audit_log").delete().not("id", "is", null), "wipe audit");
-  check(await db.from("absences").delete().not("id", "is", null), "wipe absences");
-  check(await db.from("visit_history").delete().neq("cleaner_id", ""), "wipe history");
-  check(await db.from("visits").delete().neq("id", ""), "wipe visits");
-  check(await db.from("customers").delete().neq("id", ""), "wipe customers");
-  check(await db.from("profiles").delete().not("user_id", "is", null), "wipe profiles");
-  check(await db.from("cleaners").delete().neq("id", ""), "wipe cleaners");
-
-  check(await db.from("cleaners").insert(data.cleaners.map(cleanerToRow)), "insert cleaners");
-  check(await db.from("customers").insert(data.customers.map(customerToRow)), "insert customers");
-  check(await db.from("visits").insert(data.visits.map(visitToRow)), "insert visits");
-  check(await db.from("visit_history").insert(historyToRows(data.history)), "insert history");
-
-  // Demo users
-  const { data: list } = await db.auth.admin.listUsers({ perPage: 100 });
+  // Demo users live in Supabase Auth, outside the transaction; creating them is idempotent
+  const { data: list, error: listError } = await db.auth.admin.listUsers({ perPage: 100 });
+  if (listError) throw new Error(`list users: ${listError.message}`);
+  const profiles = [];
   for (const u of Object.values(DEMO_USERS)) {
-    let user = list?.users.find((x) => x.email === u.email);
+    let user = list.users.find((x) => x.email === u.email);
     if (!user) {
       const created = await db.auth.admin.createUser({ email: u.email, password: u.password, email_confirm: true });
       if (created.error) throw new Error(`create user: ${created.error.message}`);
       user = created.data.user;
     }
-    check(
-      await db.from("profiles").insert({ user_id: user!.id, role: u.role, cleaner_id: u.cleanerId }),
-      "insert profile",
-    );
+    profiles.push({ user_id: user.id, role: u.role, cleaner_id: u.cleanerId });
   }
 
-  check(
-    await db.from("audit_log").insert({ actor: "system", action: "demo_reset", payload: { demoDate: data.demoDate } }),
-    "audit",
-  );
-  return { demoDate: data.demoDate, visits: data.visits.length, customers: data.customers.length };
+  const { data: done, error } = await db.rpc("reset_demo", {
+    p: buildResetPayload(data, profiles),
+    only_if_missing_date: opts.onlyIfMissing ? data.demoDate : null,
+  });
+  if (error) throw new Error(`reset_demo: ${error.message}`);
+  return { demoDate: data.demoDate, visits: data.visits.length, customers: data.customers.length, reset: done as boolean };
 }
 
 /** YYYY-MM-DD in Finnish time, regardless of the server's time zone (Vercel runs in UTC). */

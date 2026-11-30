@@ -22,7 +22,7 @@ async function SupervisorPageContent() {
   // Demo data is generated relative to "today". If it was generated on an earlier day,
   // regenerate so the reviewer always lands on a working scenario.
   if (!(await hasDataFor(createAdminClient(), date))) {
-    await resetDemo(createAdminClient(), today);
+    await resetDemo(createAdminClient(), today, { onlyIfMissing: true });
   }
 
   // Everything below is read as the logged-in user, so RLS applies.

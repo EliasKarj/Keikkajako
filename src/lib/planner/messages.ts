@@ -44,6 +44,9 @@ export function buildMessages(
     const customer = customerById.get(visit.customerId)!;
     const substitute = cleanerById.get(a.chosen.cleanerId)!;
     const time = fmtTime(a.chosen.newStartMin);
+    const isRegular = customer.regularCleanerId === plan.absentCleanerId;
+    const who = isRegular ? "Vakiosiivoojasi" : "Siivoojasi";
+    const day = fmtDate(visit.date);
 
     if (a.chosen.needsDoorConfirmation) {
       out.push({
@@ -51,7 +54,7 @@ export function buildMessages(
         channel: "sms",
         recipient: customer.name,
         body:
-          `Hei! Vakiosiivoojasi on tänään estynyt. Siivouksen tekee ${firstName(substitute)}, ` +
+          `Hei! ${who} on estynyt ${day}. Siivouksen tekee ${firstName(substitute)}, ` +
           `joka saapuu klo ${time} (${a.chosen.delayMin} min sovittua myöhemmin). ` +
           `Pääsetkö avaamaan oven silloin? Vastaa K tai E. ${SIGNATURE}`,
       });
@@ -61,8 +64,9 @@ export function buildMessages(
         channel: customer.notifyPreference,
         recipient: customer.name,
         body:
-          `Hei! Vakiosiivoojasi on tänään estynyt, joten siivouksen ${fmtDate(visit.date)} ` +
-          `tekee ${firstName(substitute)} klo ${time}. Vakiosiivoojasi palaa seuraavalla kerralla. ${SIGNATURE}`,
+          `Hei! ${who} on estynyt, joten siivouksen ${day} tekee ${firstName(substitute)} klo ${time}. ` +
+          (isRegular ? "Vakiosiivoojasi palaa seuraavalla kerralla. " : "") +
+          SIGNATURE,
       });
     }
 
@@ -91,10 +95,10 @@ export function buildMessages(
       channel,
       recipient: customer.name,
       body: r.proposal
-        ? `Hei! Valitettavasti tämänpäiväinen siivouksesi klo ${fmtTime(visit.startMin)} ei onnistu. ` +
+        ? `Hei! Valitettavasti siivouksesi ${fmtDate(visit.date)} klo ${fmtTime(visit.startMin)} ei onnistu. ` +
           `Ehdotamme uudeksi ajaksi ${fmtDate(r.proposal.date)} klo ${fmtTime(r.proposal.startMin)}. ` +
           `Sopiiko? Vastaa K tai E. ${SIGNATURE}`
-        : `Hei! Valitettavasti tämänpäiväinen siivouksesi klo ${fmtTime(visit.startMin)} ei onnistu. ` +
+        : `Hei! Valitettavasti siivouksesi ${fmtDate(visit.date)} klo ${fmtTime(visit.startMin)} ei onnistu. ` +
           `Otamme yhteyttä uuden ajan sopimiseksi. ${SIGNATURE}`,
     });
   }

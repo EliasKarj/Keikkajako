@@ -195,9 +195,8 @@ export function generateDemoData(today: string): DemoData {
   // Liisa (Kallio) calls in sick. Her three visits:
   //  1. Sörnäinen 8.00, regular – easy, several colleagues nearby.
   //  2. Kumpula 11.00, customer opens the door – the substitute arrives >30 min late.
-  //  3. Kallio 13.30, pet-allergic household – the nearest free cleaner comes from a dog home,
-  //     so the rule forces a different choice.
-  //  4. Kallio 14.00, long move-out cleaning – nobody can fit it today, proposed for a later day.
+  //  3. Kallio 13.30, pet-allergic household – the only nearby free cleaner comes from a dog home
+  //     and everyone else is busy, so it is proposed for a later day.
   const d0 = demoDate;
   const L1 = addCustomer("sornainen", "liisa", { access: "key_office", hasPets: false, petAllergy: false, notifyPreference: "sms" });
   const L2 = addCustomer("kumpula", "liisa", { access: "customer_opens", hasPets: false, petAllergy: false, notifyPreference: "sms" });

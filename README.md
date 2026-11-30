@@ -68,9 +68,17 @@ Selain (Next.js 16, React 19)
 Supabase Realtime ──► siivoojan puhelinnäkymä päivittyy, kun keikka muuttuu
 ```
 
-- **Kirjoitus vain palvelimella.** Hyväksyntä laskee suunnitelman uudelleen tietokannan nykytilasta eikä
-  luota selaimen lähettämään dataan. Jokainen muutos kirjataan `audit_log`-tauluun ja alkuperäinen siivooja
-  ja aika tallennetaan, joten muutoksen voi selittää ja perua.
+- **Kirjoitus vain palvelimella, yhdessä transaktiossa.** Hyväksyntä laskee suunnitelman uudelleen tietokannan
+  nykytilasta eikä luota selaimen lähettämään dataan. Jos uusi laskelma poikkeaa siitä, jonka työnjohtaja näki,
+  mitään ei tallenneta ja näytetään päivitetty ehdotus (HTTP 409). Itse tallennus on SQL-funktio (`apply_plan`),
+  joka lukitsee, tarkistaa ettei keikkoja ole muutettu välissä ja kirjoittaa keikat, viestit ja lokin kerralla.
+  Kaksi samanaikaista hyväksyntää ei siis voi lähettää viestejä kahteen kertaan.
+- **Muutos on jäljitettävissä.** Alkuperäinen siivooja, aika ja päivä tallennetaan, ja jokainen muutos
+  kirjataan `audit_log`-tauluun.
+- **Sairastuneet eivät ole sijaisia.** Kaikki päivän poissaolot luetaan suunnittelijalle, joten jo sairaaksi
+  ilmoitettu (ja tyhjän päivän saanut) siivooja ei voi päätyä toisen sijaiseksi.
+- **Esikatselu ei muuta mitään.** "Laske ehdotus" on pelkkä laskelma. Poissaolo kirjataan vasta hyväksyttäessä,
+  tai heti, kun ilmoitus tulee rajapinnan kautta. Samalle päivälle kirjataan yksi poissaolo.
 - **Suojaus kolmessa kerroksessa:** proxy ohjaa kirjautumattoman pois, sivut ja API tarkistavat roolin, ja
   tietokannan RLS rajaa lopulta näkyvät rivit. Siivooja näkee vain omat keikkansa.
 - **Viestit** (`messages.ts`): asiakkaalle hänen valitsemallaan kanavalla, ja sijaiselle sisäänpääsy, allergiat
@@ -81,7 +89,7 @@ Supabase Realtime ──► siivoojan puhelinnäkymä päivittyy, kun keikka muu
 Ilmoitus voi tulla esimerkiksi tekstiviestipalvelusta tai HR-järjestelmästä:
 
 ```bash
-curl -X POST https://[DEMOLINKKI]/api/absences \
+curl -X POST https://keikkajako.vercel.app/api/absences \
   -H "content-type: application/json" \
   -H "x-webhook-secret: $WEBHOOK_SECRET" \
   -d '{"cleanerId": "liisa", "source": "sms", "reason": "sairas"}'
@@ -93,20 +101,29 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 |---|---|---|
 | `POST /api/absences` | webhook-salaisuus tai työnjohtaja | kirjaa sairastumisen, palauttaa ehdotuksen |
 | `GET /api/plan?cleanerId=&date=` | työnjohtaja | ehdotus ilman muutoksia |
-| `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen ja tallentaa |
+| `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen, vertaa nähtyyn ehdotukseen ja tallentaa |
 | `POST /api/demo/reset` | työnjohtaja | luo demodatan uudelleen |
 
 ## Testaus
 
-- **25 yksikkötestiä** (`npm test`, Vitest): jokainen sääntö erikseen (työvuoro, päällekkäisyys,
-  myöhästyminen, ovisääntö kumpaankin suuntaan, allergia, tuttuusbonus), kokonaisratkaisu (ei tuplavarauksia,
-  vaikein ensin, siirto, vakiosiivoojan suosiminen) ja viestit.
-- **Mutaatiotesti:** kun testit menivät heti läpi, "vaikein ensin" -järjestys rikottiin tarkoituksella.
-  Sitä vartioiva testi kaatui, joten testi oikeasti suojaa tärkeintä suunnitteluvalintaa.
+- **40 testiä** (`npm test`, Vitest):
+  - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
+    allergia, tuttuusbonus)
+  - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
+    samana päivänä, siirtoehdotukset eivät mene päällekkäin)
+  - viestit ja syötteiden validointi
+  - **SQL oikeaa Postgresia vastaan** (PGlite, muistissa): migraatiot ajetaan ja tallennusfunktiot kutsutaan samalla
+    datalla kuin palvelin lähettää. Testit varmistavat, että vanhentunut tai toistettu hyväksyntä hylätään
+    kokonaan, poissaolo kirjataan kerran ja siivooja näkee vain omat tietonsa.
+- **Mutaatiotestit:** kun testit menivät heti läpi, tärkeimmät kohdat rikottiin tarkoituksella ("vaikein ensin"
+  -järjestys, vanhentuneen hyväksynnän tarkistus, siivoojan RLS-rajaus). Vartioiva testi kaatui joka kerta.
+- **Koodikatselmointi:** erillinen katselmoija kävi koko koodin läpi ilman kehityskeskustelun kontekstia.
+  Se löysi muun muassa bugin, jossa jo sairaaksi ilmoitettu siivooja ehdotettiin seuraavan sairastuneen
+  sijaiseksi. Löydökset korjattiin, ja jokaiselle korjaukselle kirjoitettiin ensin kaatuva testi.
 - **Demoskenaarion regressiotesti:** sama tarina toistuu viikonpäivästä riippumatta, eikä demodatassa ole
   päällekkäisiä keikkoja.
-- **Oikeudet oikeaa tietokantaa vastaan** (`npm run check:rls`): työnjohtaja näkee 102 keikkaa, Sanna 14
-  (vain omansa) ja kirjautumaton 0.
+- **Oikeudet tuotantotietokantaa vastaan** (`npm run check:rls`): työnjohtaja näkee kaikki noin sata keikkaa,
+  Sanna vain omat (noin 12–14, määrä riippuu viikonpäivästä) ja kirjautumaton ei mitään.
 - **CI:** GitHub Actions ajaa testit, tyyppitarkistuksen, lintin ja buildin jokaisesta pushista.
 
 ## Tekoälyn käyttö
@@ -128,7 +145,8 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
 - Lounastaukoa ja parisiivouksia ei mallinneta. Keikkaa voi myöhentää, mutta ei aikaistaa.
 - Työnjohtaja voi hyväksyä tai hylätä ehdotuksen, mutta ei vielä vaihtaa yksittäistä sijaista vaihtoehtoon.
 - Siirretty keikka odottaa asiakkaan vastausta, mutta vastauksen (K/E) käsittely puuttuu.
-- E2E-testi (Playwright) puuttuu. Kokonaisuus on testattu käsin.
+- E2E-testi (Playwright) puuttuu. Selainpolku on testattu käsin.
+- Muutoksen perumista käyttöliittymästä ei ole, vaikka alkuperäiset tiedot tallennetaan.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
 
 ## Käynnistysohje

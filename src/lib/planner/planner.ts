@@ -24,6 +24,8 @@ export interface PlannerInput {
   /** All known visits: the absence day plus following days (used for rescheduling). */
   visits: Visit[];
   history: VisitHistory;
+  /** All recorded absences. A cleaner absent on a day is never a candidate on that day. */
+  absences?: { cleanerId: string; date: string }[];
   config?: PlannerConfig;
   /** How many working days ahead to look for a reschedule slot */
   rescheduleHorizonDays?: number;
@@ -37,15 +39,22 @@ interface Ctx {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A cleaner's visits on one day, sorted by start time. */
+/**
+ * A cleaner's visits on one day, sorted by start time.
+ * Reschedule proposals still waiting for the customer's answer count as booked: the slot has
+ * been offered, so it must not be offered or given to anyone else.
+ */
 function scheduleFor(visits: Visit[], cleanerId: string, date: string): Visit[] {
   return visits
-    .filter(
-      (v) =>
-        v.cleanerId === cleanerId && v.date === date && v.status !== "needs_reschedule",
-    )
+    .filter((v) => v.cleanerId === cleanerId && v.date === date)
     .sort((a, b) => a.startMin - b.startMin);
 }
+
+const absentOn = (input: PlannerInput, date: string) =>
+  new Set([
+    ...(input.absences ?? []).filter((a) => a.date === date).map((a) => a.cleanerId),
+    ...(date === input.date ? [input.absentCleanerId] : []),
+  ]);
 
 /**
  * Can `cleaner` take `visit` given their existing `schedule` that day?
@@ -176,11 +185,16 @@ function insertSorted(list: Visit[], v: Visit) {
   list.sort((a, b) => a.startMin - b.startMin);
 }
 
-/** Look for a slot on following working days at the original time; prefer the regular cleaner. */
+/**
+ * Look for a slot on following working days at the original time; prefer the regular cleaner.
+ * `booked` holds the schedules of later days and is updated in place, so two proposals made in
+ * the same plan cannot land on the same slot.
+ */
 function findRescheduleSlot(
   visit: Visit,
   input: PlannerInput,
   ctx: Ctx,
+  booked: Map<string, Map<string, Visit[]>>,
 ): RescheduleProposal["proposal"] {
   const horizon = input.rescheduleHorizonDays ?? 5;
   let date = visit.date;
@@ -189,12 +203,19 @@ function findRescheduleSlot(
     date = addDays(date, 1);
     if (isoWeekday(date) > 5) continue;
     checked++;
-    const schedules = new Map(input.cleaners.map((c) => [c.id, scheduleFor(input.visits, c.id, date)]));
+    if (!booked.has(date)) {
+      booked.set(date, new Map(input.cleaners.map((c) => [c.id, scheduleFor(input.visits, c.id, date)])));
+    }
+    const schedules = booked.get(date)!;
+    const absent = absentOn(input, date);
+    // The original absence is for one day only, so the regular cleaner is a candidate again
+    const candidatesForDay = input.cleaners.filter((c) => !absent.has(c.id));
     const moved: Visit = { ...visit, date };
-    // The absence is for one day only, so the regular cleaner is a candidate again.
-    const { candidates } = rankCandidates(moved, input.cleaners, schedules, ctx, { allowDelay: false });
+    const { candidates } = rankCandidates(moved, candidatesForDay, schedules, ctx, { allowDelay: false });
     if (candidates.length > 0) {
-      return { date, startMin: visit.startMin, cleanerId: candidates[0].cleanerId };
+      const best = candidates[0];
+      insertSorted(schedules.get(best.cleanerId)!, { ...moved, cleanerId: best.cleanerId });
+      return { date, startMin: visit.startMin, cleanerId: best.cleanerId };
     }
   }
   return null;
@@ -225,7 +246,9 @@ export function planAbsence(input: PlannerInput): Plan {
     )
     .sort((a, b) => a.startMin - b.startMin);
 
-  const available = input.cleaners.filter((c) => c.id !== input.absentCleanerId);
+  const absentToday = absentOn(input, input.date);
+  const available = input.cleaners.filter((c) => !absentToday.has(c.id));
+  const laterDays = new Map<string, Map<string, Visit[]>>();
   const schedules = new Map(
     available.map((c) => [c.id, scheduleFor(input.visits, c.id, input.date)]),
   );
@@ -246,7 +269,7 @@ export function planAbsence(input: PlannerInput): Plan {
       reschedules.push({
         visitId: hardest.v.id,
         reasons: hardest.rejections,
-        proposal: findRescheduleSlot(hardest.v, input, ctx),
+        proposal: findRescheduleSlot(hardest.v, input, ctx, laterDays),
       });
       continue;
     }
@@ -276,15 +299,23 @@ export function planAbsence(input: PlannerInput): Plan {
       revenueKept: sum(assignments.map((a) => priceOf(a.visitId))),
       extraKm: sum(assignments.map((a) => a.chosen.extraKm)),
       extraTravelMin: assignments.reduce((s, a) => s + a.chosen.extraTravelMin, 0),
-      extraCostEur: sum(
-        assignments.map(
-          (a) =>
-            a.chosen.extraKm * cfg.mileageEurPerKm +
-            (a.chosen.extraTravelMin / 60) * cfg.labourEurPerHour,
-        ),
-      ),
+      // The first two score lines are the real costs (mileage, travel time)
+      extraCostEur: sum(assignments.map((a) => a.chosen.lines[0].eur + a.chosen.lines[1].eur)),
       doorConfirmations: assignments.filter((a) => a.chosen.needsDoorConfirmation).length,
       reschedules: reschedules.length,
     },
   };
+}
+
+/**
+ * A stable fingerprint of what a plan would do. The browser sends back the fingerprint of the plan
+ * the supervisor saw; if the recomputed plan differs, the accept is refused instead of silently
+ * writing something else.
+ */
+export function planSignature(plan: Plan): string {
+  const a = plan.assignments.map((x) => `${x.visitId}>${x.chosen.cleanerId}@${x.chosen.newStartMin}`);
+  const r = plan.reschedules.map(
+    (x) => `${x.visitId}>${x.proposal ? `${x.proposal.cleanerId}@${x.proposal.date}/${x.proposal.startMin}` : "none"}`,
+  );
+  return [...a, ...r].sort().join("|");
 }

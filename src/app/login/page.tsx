@@ -35,7 +35,7 @@ export default function LoginPage() {
     setError(null);
     const { error } = await createClient(u.role).auth.signInWithPassword({ email: u.email, password: PASSWORD });
     if (error) {
-      setError("Kirjautuminen epäonnistui. Jos demo on juuri asennettu, aja ensin npm run seed.");
+      setError("Kirjautuminen epäonnistui. Yritä hetken päästä uudelleen.");
       setBusy(null);
       return;
     }
