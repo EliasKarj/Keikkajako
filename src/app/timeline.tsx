@@ -53,7 +53,11 @@ export default function Timeline({ date, cleaners, customers, visits, absentIds,
                 <div className="min-w-0">
                   <div className={`truncate text-sm font-semibold ${absent ? "text-signal" : ""}`}>{c.name}</div>
                   <div className="text-xs text-muted">
-                    {absent ? "Sairaana" : own.length === 0 ? "Ei keikkoja" : `${own.length} keikkaa, ${(load / 60).toLocaleString("fi-FI")} h`}
+                    {absent
+                      ? "Sairaana"
+                      : own.length === 0
+                        ? "Ei keikkoja"
+                        : `${own.filter((v) => v.status === "done").length}/${own.length} tehty, ${(load / 60).toLocaleString("fi-FI")} h`}
                   </div>
                 </div>
               </div>
@@ -64,11 +68,18 @@ export default function Timeline({ date, cleaners, customers, visits, absentIds,
                 {own.map((v) => {
                   const cust = customers.get(v.customerId);
                   const substitute = v.originalCleanerId !== null && v.originalCleanerId !== v.cleanerId;
-                  const style = absent
+                  // Progress wins over "substitute": what is happening now matters most
+                  const orphan = absent && v.status === "scheduled";
+                  const style = orphan
                     ? "stripe border-signal text-ink"
-                    : substitute
-                      ? "border-primary bg-primary text-white"
-                      : "border-line bg-surface text-ink";
+                    : v.status === "done"
+                      ? "border-line bg-bg text-muted"
+                      : v.status === "in_progress"
+                        ? "border-2 border-primary bg-primary-soft text-ink"
+                        : substitute
+                          ? "border-primary bg-primary text-white"
+                          : "border-line bg-surface text-ink";
+                  const onPrimary = substitute && v.status === "scheduled" && !orphan;
                   return (
                     <div
                       key={v.id}
@@ -80,10 +91,16 @@ export default function Timeline({ date, cleaners, customers, visits, absentIds,
                         <span>{fmtTime(v.startMin)}</span>
                         <span className="truncate">{cust?.district}</span>
                       </div>
-                      <div className={`truncate ${substitute ? "text-white" : "text-muted"}`}>
-                        {substitute ? `tuuraa ${cleanerName(v.originalCleanerId)}` : cust?.name}
+                      <div className={`truncate ${onPrimary ? "text-white" : v.status === "in_progress" ? "font-medium text-primary" : "text-muted"}`}>
+                        {v.status === "done"
+                          ? `Valmis ${v.completedAt}`
+                          : v.status === "in_progress"
+                            ? `Käynnissä ${v.startedAt} alkaen`
+                            : substitute
+                              ? `tuuraa ${cleanerName(v.originalCleanerId)}`
+                              : cust?.name}
                       </div>
-                      {v.needsDoorConfirmation && (
+                      {v.needsDoorConfirmation && v.status === "scheduled" && (
                         <span className="absolute top-1 right-1 rounded bg-signal px-1 text-[10px] font-semibold text-white">
                           ovi?
                         </span>

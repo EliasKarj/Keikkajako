@@ -189,6 +189,25 @@ export async function recordAbsence(
   );
 }
 
+const PROGRESS_ERRORS: Record<string, string> = {
+  already_in_progress: "Sinulla on jo keikka käynnissä. Merkitse se ensin valmiiksi.",
+  invalid_transition: "Keikan tila on muuttunut. Päivitä näkymä.",
+};
+
+/**
+ * Normal workflow: the cleaner starts or completes one of their own visits.
+ * The rules (own visit only, one in progress at a time, valid order) live in the SQL function
+ * set_visit_progress, so they hold however the function is called.
+ */
+export async function setVisitProgress(db: SupabaseClient, visitId: string, cleanerId: string, action: "start" | "complete") {
+  const { error } = await db.rpc("set_visit_progress", { p_visit_id: visitId, p_cleaner_id: cleanerId, p_action: action });
+  if (error) {
+    const known = Object.keys(PROGRESS_ERRORS).find((k) => error.message.includes(k));
+    if (known) throw new HttpError(409, PROGRESS_ERRORS[known]);
+    throw new Error(`set_visit_progress: ${error.message}`);
+  }
+}
+
 export class HttpError extends Error {
   constructor(
     public status: number,

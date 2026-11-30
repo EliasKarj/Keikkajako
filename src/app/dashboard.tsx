@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
 import { planSignature } from "@/lib/planner/planner";
@@ -44,6 +44,23 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(SCENARIO_CLEANER);
 
+  // Normal workflow: cleaners start and complete visits on their phones; refresh the board live
+  useEffect(() => {
+    const db = createClient("supervisor");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const channel = db
+      .channel("board")
+      .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => router.refresh(), 300);
+      })
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      db.removeChannel(channel);
+    };
+  }, [router]);
+
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
   const visitById = useMemo(() => new Map(visits.map((v) => [v.id, v])), [visits]);
   const cleanerName = (id: string | null) => cleaners.find((c) => c.id === id)?.name ?? "–";
@@ -54,6 +71,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   const waiting = visits.filter((v) => v.status === "needs_reschedule");
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
+  const doneCount = visits.filter((v) => v.date === date && v.status === "done").length;
   const workingCount = cleaners.filter((c) => c.workDays.includes(isoWeekday(date)) && !absentIds.includes(c.id)).length;
   const todayCount = visits.filter((v) => v.date === date && v.status !== "needs_reschedule").length;
 
@@ -173,7 +191,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
       <section className="border-b border-line bg-surface">
         <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10">
           <p className="text-muted">
-            {longDate(date)}. Työssä {workingCount} siivoojaa, {todayCount} keikkaa.
+            {longDate(date)}. Työssä {workingCount} siivoojaa, {doneCount}/{todayCount} keikkaa tehty.
           </p>
           <h1 aria-live="polite" className="mt-2 max-w-4xl text-3xl leading-[1.15] font-semibold text-balance sm:text-[2.6rem]">
             {headline}
@@ -220,7 +238,9 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           </div>
           {step === 1 && (
             <p className="mt-4 max-w-3xl text-sm text-muted">
-              Ilmoitus tulee rajapinnan kautta samalla tavalla kuin oikeasta tekstiviestipalvelusta (<code>POST /api/absences</code>).
+              Normaalisti päivä etenee itsestään: siivoojat aloittavat ja kuittaavat keikat puhelimesta, ja eteneminen näkyy
+              taulussa heti (kokeile Sannan puhelinnäkymässä). Sairastumisilmoitus tulee rajapinnan kautta samalla tavalla kuin
+              oikeasta tekstiviestipalvelusta (<code>POST /api/absences</code>).
             </p>
           )}
         </div>
@@ -268,6 +288,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                     <span className="inline-flex items-center gap-1.5">
                       <span className="inline-block h-3 w-4 rounded-sm bg-primary" />
                       sijainen
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-4 rounded-sm border-2 border-primary bg-primary-soft" />
+                      käynnissä
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-4 rounded-sm border border-line bg-bg" />
+                      valmis
                     </span>
                   </span>
                 }

@@ -40,6 +40,8 @@ export interface VisitRow {
   original_date?: string | null;
   needs_door_confirmation: boolean;
   updated_at?: string;
+  started_at?: string | null;
+  completed_at?: string | null;
 }
 
 export interface HistoryRow {

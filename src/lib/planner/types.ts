@@ -6,6 +6,7 @@ export type NotifyPreference = "sms" | "email" | "none";
 export type VisitType = "regular" | "one_off" | "move_out" | "windows";
 export type VisitStatus =
   | "scheduled"
+  | "in_progress"
   | "done"
   | "unassigned"
   | "needs_reschedule";

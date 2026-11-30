@@ -18,16 +18,22 @@ Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin vä
 
 ---
 
-## Kokeile kahdessa minuutissa
+## Kokeile kolmessa minuutissa
 
-1. Kirjaudu työnjohtajana yhteen välilehteen ja Sannana toiseen.
-2. Paina työnjohtajan näkymässä **Vastaanota Liisan sairastumisilmoitus**. Liisalla on tänään kolme keikkaa.
-3. Lue ehdotus: kaksi keikkaa saa sijaisen, ja jokaisella valinnalla on euromääräinen perustelu.
+**Normaali työnkulku: päivä etenee**
+1. Kirjaudu työnjohtajana ja avaa **Avaa Sannan puhelinnäkymä**. Kirjaudu uudessa välilehdessä Sannana.
+2. Paina Sannan näkymässä **Aloita keikka** ja sitten **Merkitse valmiiksi**. Työnjohtajan taulussa keikka
+   muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja päivän eteneminen ("3/18 keikkaa tehty")
+   päivittyy.
+
+**Poikkeus: siivooja sairastuu**
+3. Paina työnjohtajan näkymässä **Vastaanota Liisan sairastumisilmoitus**. Liisalla on tänään kolme keikkaa.
+4. Lue ehdotus: kaksi keikkaa saa sijaisen, ja jokaisella valinnalla on euromääräinen perustelu.
    Kumpulan keikka myöhästyy yli 30 minuuttia, joten asiakkaalta pitää varmistaa oven avaus.
    Allergikkokodin keikka siirtyy, koska ainoa lähellä oleva vapaa siivooja tulee koirataloudesta.
-4. Paina **Hyväksy ja lähetä viestit**. Sannan välilehdelle ilmestyy uusi keikka ilman sivun päivitystä,
-   ja lähtevät viestit näkyvät työnjohtajan sivun alaosassa.
-5. **Nollaa demo** palauttaa lähtötilanteen.
+5. Paina **Hyväksy ja lähetä viestit**. Sannan puhelimeen ilmestyy uusi sijaiskeikka, jonka hän voi aloittaa
+   kuten muutkin, ja lähtevät viestit näkyvät työnjohtajan sivulla.
+6. **Nollaa demo** palauttaa lähtötilanteen.
 
 ## Ratkaistu ongelma
 
@@ -35,8 +41,11 @@ Kotisiivouksessa vakioasiakkaalla on yleensä sama siivooja. Kun tämä sairastu
 nopeasti päättämään, kuka ehtii minnekin, ketä asiakkaita pitää informoida ja mitkä keikat siirtyvät.
 Tähän kuluu puhelinaikaa juuri silloin, kun päivä on alkamassa. Kun yritys kasvaa, poikkeuksia tulee lisää.
 
-Keikkajako tekee päätöksestä ehdotuksen, jonka työnjohtaja hyväksyy tai hylkää. Lopullinen päätös jää
-ihmiselle, mutta laskenta ja viestien kirjoittaminen eivät.
+Keikkajako tekee kaksi asiaa:
+- **Normaali päivä:** siivoojat kuittaavat keikat puhelimesta (aloitettu, valmis), ja työnjohtaja näkee päivän
+  etenemisen yhdestä taulusta soittelematta.
+- **Poikkeus:** kun siivooja sairastuu, järjestelmä tekee sijaisjärjestelyistä ehdotuksen, jonka työnjohtaja
+  hyväksyy tai hylkää. Lopullinen päätös jää ihmiselle, mutta laskenta ja viestien kirjoittaminen eivät.
 
 ## Tärkeimmät valinnat
 
@@ -75,6 +84,8 @@ Supabase Realtime ──► siivoojan puhelinnäkymä päivittyy, kun keikka muu
   Kaksi samanaikaista hyväksyntää ei siis voi lähettää viestejä kahteen kertaan.
 - **Muutos on jäljitettävissä.** Alkuperäinen siivooja, aika ja päivä tallennetaan, ja jokainen muutos
   kirjataan `audit_log`-tauluun.
+- **Keikan tila muuttuu vain säännöillä.** Aloitus ja kuittaus tehdään SQL-funktiolla (`set_visit_progress`):
+  vain oma keikka, yksi kerrallaan, oikeassa järjestyksessä. Siivoojan tunniste tulee istunnosta, ei pyynnöstä.
 - **Sairastuneet eivät ole sijaisia.** Kaikki päivän poissaolot luetaan suunnittelijalle, joten jo sairaaksi
   ilmoitettu (ja tyhjän päivän saanut) siivooja ei voi päätyä toisen sijaiseksi.
 - **Esikatselu ei muuta mitään.** "Laske ehdotus" on pelkkä laskelma. Poissaolo kirjataan vasta hyväksyttäessä,
@@ -102,11 +113,12 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 | `POST /api/absences` | webhook-salaisuus tai työnjohtaja | kirjaa sairastumisen, palauttaa ehdotuksen |
 | `GET /api/plan?cleanerId=&date=` | työnjohtaja | ehdotus ilman muutoksia |
 | `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen, vertaa nähtyyn ehdotukseen ja tallentaa |
+| `POST /api/visits/progress` | siivooja (oma keikka) | aloittaa tai kuittaa keikan valmiiksi |
 | `POST /api/demo/reset` | työnjohtaja | luo demodatan uudelleen |
 
 ## Testaus
 
-- **40 testiä** (`npm test`, Vitest):
+- **45 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
@@ -114,7 +126,9 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
   - viestit ja syötteiden validointi
   - **SQL oikeaa Postgresia vastaan** (PGlite, muistissa): migraatiot ajetaan ja tallennusfunktiot kutsutaan samalla
     datalla kuin palvelin lähettää. Testit varmistavat, että vanhentunut tai toistettu hyväksyntä hylätään
-    kokonaan, poissaolo kirjataan kerran ja siivooja näkee vain omat tietonsa.
+    kokonaan, poissaolo kirjataan kerran ja siivooja näkee vain omat tietonsa. Normaalin työnkulun säännöt:
+    vain oma keikka, yksi kerrallaan käynnissä, oikea järjestys (aloitettu, sitten valmis). Jo aloitettua keikkaa
+    ei siirretä sijaiselle.
 - **Mutaatiotestit:** kun testit menivät heti läpi, tärkeimmät kohdat rikottiin tarkoituksella ("vaikein ensin"
   -järjestys, vanhentuneen hyväksynnän tarkistus, siivoojan RLS-rajaus). Vartioiva testi kaatui joka kerta.
 - **Koodikatselmointi:** erillinen katselmoija kävi koko koodin läpi ilman kehityskeskustelun kontekstia.

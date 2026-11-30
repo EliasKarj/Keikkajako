@@ -10,6 +10,12 @@ export async function requireSupervisor(): Promise<Session> {
   return session;
 }
 
+export async function requireCleaner(): Promise<Session & { cleanerId: string }> {
+  const session = await getSession("cleaner");
+  if (!session?.cleanerId) throw new HttpError(401, "Kirjaudu sisään siivoojana");
+  return session as Session & { cleanerId: string };
+}
+
 /** Constant-time comparison so the secret cannot be guessed byte by byte from response times. */
 export function hasValidWebhookSecret(req: Request): boolean {
   const expected = process.env.WEBHOOK_SECRET;

@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer } from "@/lib/planner/types";
 import { visitViewFromRow, type VisitView } from "@/lib/view";
-import { Avatar, LogoMark, buttonClass } from "../ui";
+import { Avatar, IconCheck, LogoMark, buttonClass } from "../ui";
 
 const ACCESS: Record<Customer["access"], string> = {
   key_office: "Avain toimistolta",
@@ -30,6 +30,8 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
   const [loadError, setLoadError] = useState(false);
   const [live, setLive] = useState<"connecting" | "live" | "offline">("connecting");
   const knownIds = useRef<Set<string> | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const db = createClient("cleaner");
@@ -76,6 +78,25 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
     };
   }, [load]);
 
+  /** Normal workflow: start or complete a visit. The server checks the rules; we reload after. */
+  async function progress(visitId: string, action: "start" | "complete") {
+    setActing(visitId);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/visits/progress", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visitId, action }),
+      });
+      if (!res.ok) setActionError((await res.json()).error ?? "Virhe");
+      await load();
+    } catch {
+      setActionError("Yhteys katkesi. Yritä uudelleen.");
+    } finally {
+      setActing(null);
+    }
+  }
+
   async function logout() {
     await createClient("cleaner").auth.signOut({ scope: "local" });
     router.push("/login");
@@ -102,11 +123,16 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
           <div>
             <h1 className="text-xl font-semibold">{name}</h1>
             <p className="text-sm text-muted">
-              {fmtDate(date)}, {visits.length} {visits.length === 1 ? "keikka" : "keikkaa"}
+              {fmtDate(date)}, {visits.filter((v) => v.status === "done").length}/{visits.length} keikkaa tehty
             </p>
           </div>
         </div>
 
+        {actionError && (
+          <p role="alert" className="mt-6 rounded-xl bg-signal-soft p-3 text-sm font-medium text-signal">
+            {actionError}
+          </p>
+        )}
         {loadError && (
           <div role="alert" className="mt-6 rounded-xl bg-signal-soft p-4 text-sm text-signal">
             Keikkoja ei saatu ladattua. Tarkista verkkoyhteys.{" "}
@@ -129,15 +155,22 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
             return (
               <li
                 key={v.id}
-                className={`rounded-xl border bg-surface p-4 ${isNew ? "enter border-primary" : "border-line"}`}
+                className={`rounded-xl border p-4 ${
+                  v.status === "done" ? "border-line bg-bg" : isNew || v.status === "in_progress" ? "enter border-primary bg-surface" : "border-line bg-surface"
+                }`}
               >
                 {isNew && (
                   <span className="mb-2 inline-block rounded-md bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
                     Uusi keikka: sijaisuus
                   </span>
                 )}
+                {v.status === "in_progress" && (
+                  <span className="mb-2 ml-1 inline-block rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-white">
+                    Käynnissä klo {v.startedAt} alkaen
+                  </span>
+                )}
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-xl font-semibold">
+                  <span className={`text-xl font-semibold ${v.status === "done" ? "text-muted" : ""}`}>
                     {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)}
                   </span>
                   <span className="text-sm text-muted">{(v.durationMin / 60).toLocaleString("fi-FI")} h</span>
@@ -149,12 +182,33 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
                   <li className="text-muted">{ACCESS[c.access]}</li>
                   {c.hasPets && <li className="text-muted">Kotona lemmikkejä</li>}
                   {c.petAllergy && <li className="font-medium">Allergikkokoti: ei suoraan lemmikkitaloudesta</li>}
-                  {v.needsDoorConfirmation && (
+                  {v.needsDoorConfirmation && v.status === "scheduled" && (
                     <li className="rounded-md bg-signal-soft px-2 py-1 font-medium text-signal">
                       Odota, että työnjohto vahvistaa oven avauksen
                     </li>
                   )}
                 </ul>
+                <div className="mt-3">
+                  {v.status === "scheduled" && (
+                    <button
+                      onClick={() => progress(v.id, "start")}
+                      disabled={acting !== null || visits.some((x) => x.status === "in_progress")}
+                      className={`${buttonClass("secondary", "lg")} w-full`}
+                    >
+                      {acting === v.id ? "Tallennetaan…" : "Aloita keikka"}
+                    </button>
+                  )}
+                  {v.status === "in_progress" && (
+                    <button onClick={() => progress(v.id, "complete")} disabled={acting !== null} className={`${buttonClass("primary", "lg")} w-full`}>
+                      {acting === v.id ? "Tallennetaan…" : "Merkitse valmiiksi"}
+                    </button>
+                  )}
+                  {v.status === "done" && (
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-primary">
+                      <IconCheck /> Valmis klo {v.completedAt}
+                    </p>
+                  )}
+                </div>
               </li>
             );
           })}

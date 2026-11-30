@@ -108,3 +108,50 @@ describe("SQL functions (PGlite)", () => {
     await db.exec("reset role;");
   });
 });
+
+describe("normal workflow: set_visit_progress (PGlite)", () => {
+  let db: PGlite;
+  const sannaVisits = data.visits.filter((v) => v.cleanerId === "sanna" && v.date === data.demoDate).sort((a, b) => a.startMin - b.startMin);
+  const progress = (visitId: string, cleanerId: string, action: string) =>
+    db.query<{ status: string }>("select (set_visit_progress($1, $2, $3)).status", [visitId, cleanerId, action]);
+
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.query("select reset_demo($1, null)", [buildResetPayload(data, profiles)]);
+  });
+
+  it("moves a visit scheduled -> in_progress -> done and logs both steps", async () => {
+    const id = sannaVisits[0].id;
+    expect((await progress(id, "sanna", "start")).rows[0].status).toBe("in_progress");
+    expect((await progress(id, "sanna", "complete")).rows[0].status).toBe("done");
+    expect(await count(db, `from visits where id = '${id}' and started_at is not null and completed_at is not null`)).toBe(1);
+    expect(await count(db, "from audit_log where action in ('visit_start', 'visit_complete')")).toBe(2);
+  });
+
+  it("allows only one visit in progress at a time", async () => {
+    await progress(sannaVisits[0].id, "sanna", "start");
+    await expect(progress(sannaVisits[1].id, "sanna", "start")).rejects.toThrow(/already_in_progress/);
+  });
+
+  it("refuses someone else's visit and invalid transitions", async () => {
+    const id = sannaVisits[0].id;
+    await expect(progress(id, "matti", "start")).rejects.toThrow(/invalid_transition/);
+    await expect(progress(id, "sanna", "complete")).rejects.toThrow(/invalid_transition/); // not started
+    await progress(id, "sanna", "start");
+    await progress(id, "sanna", "complete");
+    await expect(progress(id, "sanna", "complete")).rejects.toThrow(/invalid_transition/); // twice
+  });
+
+  it("a started visit of a cleaner who then falls ill is not reassigned", async () => {
+    const liisaFirst = data.visits.filter((v) => v.cleanerId === "liisa" && v.date === data.demoDate).sort((a, b) => a.startMin - b.startMin)[0];
+    await progress(liisaFirst.id, "liisa", "start");
+    // The plan was computed before she started: accepting it must fail as stale
+    await expect(db.query("select apply_plan($1)", [applyPayload()])).rejects.toThrow(/plan_stale/);
+  });
+
+  it("only the server can call it", async () => {
+    await db.exec(`set role authenticated; set app.uid = '${SANNA}';`);
+    await expect(progress(sannaVisits[0].id, "sanna", "start")).rejects.toThrow(/permission denied/);
+    await db.exec("reset role;");
+  });
+});

@@ -10,4 +10,5 @@ export const AUTH_COOKIE: Record<Role, string> = {
   cleaner: "kj-auth-cleaner",
 };
 
-export const roleForPath = (path: string): Role => (path.startsWith("/siivooja") ? "cleaner" : "supervisor");
+export const roleForPath = (path: string): Role =>
+  path.startsWith("/siivooja") || path.startsWith("/api/visits") ? "cleaner" : "supervisor";
