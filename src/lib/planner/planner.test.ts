@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import { evaluateCandidate, planAbsence } from "./planner";
+import { haversineKm } from "./geo";
+import { DEFAULT_CONFIG, type Cleaner, type Customer, type Visit } from "./types";
+
+// Thursday
+const DATE = "2026-12-03";
+
+// Fictional points in Helsinki
+const KALLIO = { lat: 60.1841, lng: 24.9497 };
+const TOOLO = { lat: 60.1786, lng: 24.9196 };
+const LAUTTASAARI = { lat: 60.1590, lng: 24.8790 };
+const VUOSAARI = { lat: 60.2093, lng: 25.1428 };
+
+const cust = (id: string, at: { lat: number; lng: number }, extra: Partial<Customer> = {}): Customer => ({
+  id,
+  name: `Asiakas ${id}`,
+  district: id,
+  ...at,
+  access: "key_office",
+  hasPets: false,
+  petAllergy: false,
+  regularCleanerId: null,
+  notifyPreference: "sms",
+  ...extra,
+});
+
+const cleaner = (id: string, home: { lat: number; lng: number }, extra: Partial<Cleaner> = {}): Cleaner => ({
+  id,
+  name: `Siivooja ${id}`,
+  home,
+  workDays: [1, 2, 3, 4, 5],
+  shiftStartMin: 8 * 60,
+  shiftEndMin: 17 * 60,
+  ...extra,
+});
+
+const visit = (id: string, customerId: string, cleanerId: string | null, startH: number, extra: Partial<Visit> = {}): Visit => ({
+  id,
+  customerId,
+  cleanerId,
+  date: DATE,
+  startMin: startH * 60,
+  durationMin: 180,
+  price: 130,
+  type: "regular",
+  status: "scheduled",
+  ...extra,
+});
+
+const ctxFor = (customers: Customer[], history = {}) => ({
+  cfg: DEFAULT_CONFIG,
+  customers: new Map(customers.map((c) => [c.id, c])),
+  history,
+});
+
+describe("geo", () => {
+  it("measures Kallio–Töölö at roughly 1.8 km straight line", () => {
+    expect(haversineKm(KALLIO, TOOLO)).toBeGreaterThan(1.5);
+    expect(haversineKm(KALLIO, TOOLO)).toBeLessThan(2.2);
+  });
+});
+
+describe("evaluateCandidate", () => {
+  it("rejects a cleaner who does not work that weekday", () => {
+    const c = cust("A", KALLIO);
+    const r = evaluateCandidate(visit("v", "A", null, 9), cleaner("x", TOOLO, { workDays: [1, 2] }), [], ctxFor([c]));
+    expect(r).toEqual({ cleanerId: "x", reason: "Ei työvuorossa tänä päivänä" });
+  });
+
+  it("rejects when the visit would overlap the cleaner's next visit", () => {
+    const a = cust("A", KALLIO);
+    const b = cust("B", TOOLO);
+    const existing = [visit("e", "B", "x", 11)]; // 11–14
+    const r = evaluateCandidate(visit("v", "A", null, 9), cleaner("x", TOOLO), existing, ctxFor([a, b]));
+    expect("reason" in r && r.reason).toMatch(/Ei ehtisi seuraavaan/);
+  });
+
+  it("delays the start when the cleaner comes from a previous visit, within limits", () => {
+    const a = cust("A", KALLIO);
+    const b = cust("B", TOOLO);
+    const existing = [visit("e", "B", "x", 8)]; // ends 11.00
+    const r = evaluateCandidate(visit("v", "A", null, 11), cleaner("x", TOOLO), existing, ctxFor([a, b]));
+    expect("totalCost" in r).toBe(true);
+    if ("totalCost" in r) {
+      expect(r.delayMin).toBeGreaterThan(0);
+      expect(r.delayMin).toBeLessThan(20);
+    }
+  });
+
+  it("requires door confirmation when the customer opens the door and the delay exceeds 30 min", () => {
+    const a = cust("A", VUOSAARI, { access: "customer_opens" });
+    const b = cust("B", LAUTTASAARI);
+    // Previous visit in Lauttasaari ends exactly at 11.00, Vuosaari is ~15 km away
+    const existing = [visit("e", "B", "x", 8)];
+    const r = evaluateCandidate(visit("v", "A", null, 11, { durationMin: 120 }), cleaner("x", LAUTTASAARI), existing, ctxFor([a, b]));
+    expect("totalCost" in r).toBe(true);
+    if ("totalCost" in r) {
+      expect(r.delayMin).toBeGreaterThan(30);
+      expect(r.needsDoorConfirmation).toBe(true);
+      expect(r.lines.some((l) => l.label.includes("oven avaus"))).toBe(true);
+    }
+  });
+
+  it("does not require door confirmation when the office holds the key", () => {
+    const a = cust("A", VUOSAARI, { access: "key_office" });
+    const b = cust("B", LAUTTASAARI);
+    const existing = [visit("e", "B", "x", 8)];
+    const r = evaluateCandidate(visit("v", "A", null, 11, { durationMin: 120 }), cleaner("x", LAUTTASAARI), existing, ctxFor([a, b]));
+    expect("totalCost" in r && r.needsDoorConfirmation).toBe(false);
+  });
+
+  it("never sends a cleaner straight from a pet home to an allergic household", () => {
+    const allergic = cust("A", KALLIO, { petAllergy: true });
+    const dogHome = cust("B", TOOLO, { hasPets: true });
+    const existing = [visit("e", "B", "x", 8)];
+    const r = evaluateCandidate(visit("v", "A", null, 12), cleaner("x", TOOLO), existing, ctxFor([allergic, dogHome]));
+    expect("reason" in r && r.reason).toMatch(/allergikon/);
+  });
+
+  it("gives a bonus to a cleaner who already knows the customer", () => {
+    const a = cust("A", KALLIO);
+    const ctx = ctxFor([a], { "x:A": 4 });
+    const known = evaluateCandidate(visit("v", "A", null, 9), cleaner("x", TOOLO), [], ctx);
+    const stranger = evaluateCandidate(visit("v", "A", null, 9), cleaner("y", TOOLO), [], ctx);
+    if (!("totalCost" in known) || !("totalCost" in stranger)) throw new Error("expected candidates");
+    expect(known.totalCost).toBeLessThan(stranger.totalCost);
+    expect(known.lines.some((l) => l.label.includes("4 aiempaa"))).toBe(true);
+  });
+});
+
+describe("planAbsence", () => {
+  const customers = [
+    cust("A", KALLIO),
+    cust("B", TOOLO),
+    cust("C", LAUTTASAARI),
+    cust("D", VUOSAARI),
+  ];
+  const cleaners = [
+    cleaner("sick", KALLIO),
+    cleaner("near", KALLIO),
+    cleaner("far", VUOSAARI),
+  ];
+
+  it("reassigns every affected visit without double-booking anyone", () => {
+    const visits = [
+      visit("v1", "A", "sick", 8, { durationMin: 120 }), // 8–10
+      visit("v2", "B", "sick", 11, { durationMin: 120 }), // 11–13
+    ];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {} });
+
+    expect(plan.assignments).toHaveLength(2);
+    expect(plan.reschedules).toHaveLength(0);
+    expect(plan.assignments.every((a) => a.chosen.cleanerId !== "sick")).toBe(true);
+    // "near" can do both back to back; must not overlap
+    const nearSlots = plan.assignments
+      .filter((a) => a.chosen.cleanerId === "near")
+      .map((a) => a.chosen.newStartMin)
+      .sort((x, y) => x - y);
+    for (let i = 1; i < nearSlots.length; i++) {
+      expect(nearSlots[i] - nearSlots[i - 1]).toBeGreaterThanOrEqual(120);
+    }
+    expect(plan.summary.revenueKept).toBe(plan.summary.revenueAtRisk);
+  });
+
+  it("assigns the most constrained visit first so it is not starved", () => {
+    // "far" has a visit in Kallio at 10.00, so it can only take Y (Kallio), not X (Vuosaari).
+    // "near" could take either. Taking Y first (cheapest for near) would leave X with nobody;
+    // hardest-first gives X to near and Y to far.
+    const withE = [...customers, cust("E", KALLIO)];
+    const visits = [
+      visit("y", "A", "sick", 8, { durationMin: 90 }), // Kallio 8.00–9.30
+      visit("x", "D", "sick", 8, { durationMin: 90 }), // Vuosaari 8.00–9.30
+      visit("farBusy", "E", "far", 10, { durationMin: 300 }),
+    ];
+    const tight = [cleaner("sick", KALLIO), cleaner("near", KALLIO), cleaner("far", KALLIO)];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners: tight, customers: withE, visits, history: {} });
+    expect(plan.reschedules).toHaveLength(0);
+    const who = Object.fromEntries(plan.assignments.map((a) => [a.visitId, a.chosen.cleanerId]));
+    expect(who).toEqual({ x: "near", y: "far" });
+  });
+
+  it("proposes a later day when nobody can take the visit today", () => {
+    const visits = [
+      visit("v1", "A", "sick", 9),
+      visit("busy1", "B", "near", 8, { durationMin: 540 }),
+      visit("busy2", "D", "far", 8, { durationMin: 540 }),
+    ];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {} });
+    expect(plan.assignments).toHaveLength(0);
+    expect(plan.reschedules).toHaveLength(1);
+    expect(plan.reschedules[0].reasons.length).toBe(2);
+    // Friday 4.12. is free for everyone
+    expect(plan.reschedules[0].proposal?.date).toBe("2026-12-04");
+    expect(plan.summary.revenueKept).toBe(0);
+  });
+
+  it("prefers the regular cleaner when rescheduling to a later day", () => {
+    const regularCustomers = customers.map((c) => (c.id === "A" ? { ...c, regularCleanerId: "sick" } : c));
+    const visits = [
+      visit("v1", "A", "sick", 9),
+      visit("busy1", "B", "near", 8, { durationMin: 540 }),
+      visit("busy2", "D", "far", 8, { durationMin: 540 }),
+    ];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers: regularCustomers, visits, history: {} });
+    expect(plan.reschedules[0].proposal?.cleanerId).toBe("sick");
+  });
+
+  it("ignores visits of other cleaners and other days", () => {
+    const visits = [visit("other", "A", "near", 9), visit("tomorrow", "B", "sick", 9, { date: "2026-12-04" })];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {} });
+    expect(plan.summary.affectedVisits).toBe(0);
+  });
+});

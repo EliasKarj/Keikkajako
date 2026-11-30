@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+/*
+  Keikkajako – työnjohtajan aamutyökalu kotisiivousyritykselle.
+  Tyyli: Swiss Design, taso 2. Tiukka aikajanaruudukko, isot euroluvut, yksi signaaliväri (oranssi)
+  poikkeuksille. Vihreä = hoidettu, sininen = sijainen. Ei varjoja, erottelu tilalla.
+  Layout: vasemmalla päivän aikajana siivoojittain, oikealla suunnitelma, joka syntyy sairastumisesta.
+*/
+:root {
+  --paper: #f6f5f1;
+  --ink: #16181d;
+  --muted: #5b5f68;
+  --line: #d8d6cf;
+  --signal: #d9480f;
+  --ok: #1d7a4c;
+  --sub: #2950c4;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-signal: var(--signal);
+  --color-ok: var(--ok);
+  --color-sub: var(--sub);
+  --font-sans: var(--font-schibsted);
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-schibsted), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid var(--sub);
+  outline-offset: 2px;
+}
+
+/* Visits of the absent cleaner: striped so the gap is visible without colour alone */
+.stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--signal) 14%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.press {
+  transition: transform 120ms ease-out;
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.enter {
+  animation: enter 220ms ease-out both;
+}
+
+@keyframes pulse-once {
+  50% {
+    transform: scale(1.05);
+  }
+}
+.pulse-once {
+  animation: pulse-once 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

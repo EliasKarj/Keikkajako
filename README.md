@@ -1,0 +1,159 @@
+# Keikkajako
+
+Sijaisjärjestelyt kotisiivoukseen. Kun siivooja ilmoittaa aamulla sairastuvansa, työnjohtaja näkee yhdellä
+painalluksella, kuka hoitaa kunkin keikan, mitä se maksaa ja mitkä keikat pitää siirtää. Asiakas- ja
+siivoojaviestit syntyvät valmiiksi.
+
+Demo Kotova Oy:n Software Developer Trainee -ennakkotehtävään. Kaikki tiedot ovat kuvitteellisia, eikä
+viestejä lähetetä oikeasti.
+
+**Demo:** [DEMOLINKKI]
+
+| Rooli | Tunnus | Salasana |
+|---|---|---|
+| Työnjohtaja | `tyonjohtaja@keikkajako.demo` | `Keikkajako-demo-2026` |
+| Siivooja (Sanna) | `sanna@keikkajako.demo` | `Keikkajako-demo-2026` |
+
+Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin välilehtiin.
+
+---
+
+## Kokeile kahdessa minuutissa
+
+1. Kirjaudu työnjohtajana yhteen välilehteen ja Sannana toiseen.
+2. Paina työnjohtajan näkymässä **Vastaanota Liisan sairastumisilmoitus**. Liisalla on tänään kolme keikkaa.
+3. Lue ehdotus: kaksi keikkaa saa sijaisen, ja jokaisella valinnalla on euromääräinen perustelu.
+   Kumpulan keikka myöhästyy yli 30 minuuttia, joten asiakkaalta pitää varmistaa oven avaus.
+   Allergikkokodin keikka siirtyy, koska ainoa lähellä oleva vapaa siivooja tulee koirataloudesta.
+4. Paina **Hyväksy ja lähetä viestit**. Sannan välilehdelle ilmestyy uusi keikka ilman sivun päivitystä,
+   ja lähtevät viestit näkyvät työnjohtajan sivun alaosassa.
+5. **Nollaa demo** palauttaa lähtötilanteen.
+
+## Ratkaistu ongelma
+
+Kotisiivouksessa vakioasiakkaalla on yleensä sama siivooja. Kun tämä sairastuu aamulla, työnjohto joutuu
+nopeasti päättämään, kuka ehtii minnekin, ketä asiakkaita pitää informoida ja mitkä keikat siirtyvät.
+Tähän kuluu puhelinaikaa juuri silloin, kun päivä on alkamassa. Kun yritys kasvaa, poikkeuksia tulee lisää.
+
+Keikkajako tekee päätöksestä ehdotuksen, jonka työnjohtaja hyväksyy tai hylkää. Lopullinen päätös jää
+ihmiselle, mutta laskenta ja viestien kirjoittaminen eivät.
+
+## Tärkeimmät valinnat
+
+- **Ehdotus, ei automaattinen muutos.** Sairastumisilmoitus laskee ehdotuksen. Mitään ei muuteta ennen
+  hyväksyntää.
+- **Perustelut euroina.** Jokainen ehdokas pisteytetään: lisäkilometrit × km-korvaus, lisäajoaika ×
+  työtunnin hinta, myöhästyminen (asiakaskokemus) ja bonus, jos siivooja tuntee asiakkaan entuudestaan.
+  Yhteismitta on helppo ymmärtää ("Jarin valinta maksaa 18,54 €"), ja kertoimet ovat liiketoiminnan
+  säädettäviä (`DEFAULT_CONFIG`).
+- **Kotisiivouksen säännöt:** työvuorot, päällekkäisyydet, allergikkokoti ei saa siivoojaa suoraan
+  lemmikkitaloudesta, ja ovisääntö: jos asiakas avaa oven itse ja siivooja on yli 30 min myöhässä,
+  avaus varmistetaan.
+- **Ahne algoritmi, vaikein ensin.** Keikka, jolle on vähiten mahdollisia sijaisia, jaetaan ensin.
+  Näin se ei jää ilman tekijää siksi, että helpompi keikka vei ainoan sopivan siivoojan. Ahne riittää
+  päivän mittakaavaan, ja sen valinnat on helppo selittää. Jos keikkoja olisi satoja, seuraava askel olisi
+  optimointikirjasto.
+- **Siirto toiselle päivälle.** Jos sijaista ei löydy, järjestelmä ehdottaa ensimmäistä vapaata aikaa
+  seuraavilta arkipäiviltä ja suosii asiakkaan vakiosiivoojaa.
+- **Logiikka erillään kaikesta muusta.** `src/lib/planner/` on puhdasta TypeScriptiä ilman tietokantaa tai
+  Reactia. Sen voi testata millisekunneissa ja liittää mihin tahansa järjestelmään.
+
+## Arkkitehtuuri
+
+```
+Selain (Next.js 16, React 19)
+  ├─ lukee dataa suoraan ──────────────► Supabase Postgres (RLS: rooli rajaa näkyvät rivit)
+  └─ muutokset API-reittien kautta ──► Next.js route handlers ─(service role)─┘
+                                          └─ src/lib/planner (puhdas TypeScript)
+Supabase Realtime ──► siivoojan puhelinnäkymä päivittyy, kun keikka muuttuu
+```
+
+- **Kirjoitus vain palvelimella.** Hyväksyntä laskee suunnitelman uudelleen tietokannan nykytilasta eikä
+  luota selaimen lähettämään dataan. Jokainen muutos kirjataan `audit_log`-tauluun ja alkuperäinen siivooja
+  ja aika tallennetaan, joten muutoksen voi selittää ja perua.
+- **Suojaus kolmessa kerroksessa:** proxy ohjaa kirjautumattoman pois, sivut ja API tarkistavat roolin, ja
+  tietokannan RLS rajaa lopulta näkyvät rivit. Siivooja näkee vain omat keikkansa.
+- **Viestit** (`messages.ts`): asiakkaalle hänen valitsemallaan kanavalla, ja sijaiselle sisäänpääsy, allergiat
+  ja lemmikit. Jos ovi pitää varmistaa, asiakkaalle lähtee tekstiviesti joka tapauksessa.
+
+### Integraatio: sairastumisilmoitus toisesta järjestelmästä
+
+Ilmoitus voi tulla esimerkiksi tekstiviestipalvelusta tai HR-järjestelmästä:
+
+```bash
+curl -X POST https://[DEMOLINKKI]/api/absences \
+  -H "content-type: application/json" \
+  -H "x-webhook-secret: $WEBHOOK_SECRET" \
+  -d '{"cleanerId": "liisa", "source": "sms", "reason": "sairas"}'
+```
+
+Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSafeEqual`).
+
+| Reitti | Oikeus | Tehtävä |
+|---|---|---|
+| `POST /api/absences` | webhook-salaisuus tai työnjohtaja | kirjaa sairastumisen, palauttaa ehdotuksen |
+| `GET /api/plan?cleanerId=&date=` | työnjohtaja | ehdotus ilman muutoksia |
+| `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen ja tallentaa |
+| `POST /api/demo/reset` | työnjohtaja | luo demodatan uudelleen |
+
+## Testaus
+
+- **25 yksikkötestiä** (`npm test`, Vitest): jokainen sääntö erikseen (työvuoro, päällekkäisyys,
+  myöhästyminen, ovisääntö kumpaankin suuntaan, allergia, tuttuusbonus), kokonaisratkaisu (ei tuplavarauksia,
+  vaikein ensin, siirto, vakiosiivoojan suosiminen) ja viestit.
+- **Mutaatiotesti:** kun testit menivät heti läpi, "vaikein ensin" -järjestys rikottiin tarkoituksella.
+  Sitä vartioiva testi kaatui, joten testi oikeasti suojaa tärkeintä suunnitteluvalintaa.
+- **Demoskenaarion regressiotesti:** sama tarina toistuu viikonpäivästä riippumatta, eikä demodatassa ole
+  päällekkäisiä keikkoja.
+- **Oikeudet oikeaa tietokantaa vastaan** (`npm run check:rls`): työnjohtaja näkee 102 keikkaa, Sanna 14
+  (vain omansa) ja kirjautumaton 0.
+- **CI:** GitHub Actions ajaa testit, tyyppitarkistuksen, lintin ja buildin jokaisesta pushista.
+
+## Tekoälyn käyttö
+
+Rakensin demon tekoälyavusteisesti. Tekoäly kirjoitti ensimmäiset versiot, ja minä tarkistin ne ja ohjasin
+kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
+
+- Testit menivät läpi heti ensimmäisellä ajolla, joten tein mutaatiotestin varmistaakseni, että ne testaavat jotain.
+- Tekoälyn ensimmäinen "vaikein ensin" -testi ei todistanut mitään, koska sen data ei voinut epäonnistua.
+  Data rakennettiin uudelleen.
+- Next.js 16:n uusi prerender-tarkistus paljasti, että koodi oli kirjoitettu vanhemman version tavalla.
+- "Sanna näkee kaikkien keikat" näytti tietovuodolta. Tietokannan oikeudet todennettiin ensin skriptillä,
+  ja juurisyyksi paljastui välilehtien jaettu istunto. Korjauksena tehtiin roolikohtaiset istunnot ja
+  lisäsuodatus.
+
+## Keskeneräistä ja rajauksia
+
+- Etäisyys on linnuntie × 1,3 ja keskinopeus 25 km/h. Ei ruuhkia eikä oikeaa reititystä.
+- Lounastaukoa ja parisiivouksia ei mallinneta. Keikkaa voi myöhentää, mutta ei aikaistaa.
+- Työnjohtaja voi hyväksyä tai hylätä ehdotuksen, mutta ei vielä vaihtaa yksittäistä sijaista vaihtoehtoon.
+- Siirretty keikka odottaa asiakkaan vastausta, mutta vastauksen (K/E) käsittely puuttuu.
+- E2E-testi (Playwright) puuttuu. Kokonaisuus on testattu käsin.
+- Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
+
+## Käynnistysohje
+
+Tarvitset Node.js 20+:n ja Supabase-projektin (ilmainen taso riittää).
+
+```bash
+npm install
+cp .env.example .env.local      # täytä Supabase-avaimet (Project Settings → API Keys)
+npx supabase login
+npx supabase link --project-ref <projektin-ref>
+npx supabase db push --remote   # taulut ja oikeudet
+npm run seed                    # demodata ja demotunnukset
+npm run dev                     # http://localhost:3000
+```
+
+Muut komennot: `npm test`, `npm run check:rls` ja `npm run scenario` (tulostaa Liisan skenaarion terminaaliin).
+
+## Rakenne
+
+```
+src/lib/planner/     sijaisalgoritmi, viestit ja niiden testit (puhdas TypeScript)
+src/lib/demo/        kuvitteellisen datan generointi + skenaarion regressiotesti
+src/lib/db/          tietokannan ja domain-tyyppien muunnokset, tietokantatoiminnot
+src/lib/supabase/    Supabase-clientit (selain, käyttäjä palvelimella, admin) ja roolikohtaiset istunnot
+src/app/             näkymät (/login, / työnjohtaja, /siivooja) ja API-reitit
+supabase/migrations/ taulut, constraintit ja RLS-politiikat
+```
