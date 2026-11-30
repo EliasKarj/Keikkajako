@@ -34,13 +34,20 @@ export interface Session {
 
 export async function getSession(role: Role): Promise<Session | null> {
   const supabase = await createUserClient(role);
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return null;
-  const { data: profile } = await supabase
+  const { data, error } = await supabase.auth.getUser();
+  if (!data.user) {
+    // Logged to the server log (Vercel: Runtime Logs) so a failed login can be diagnosed
+    if (error && error.name !== "AuthSessionMissingError") console.warn(`[auth:${role}] getUser failed: ${error.message}`);
+    return null;
+  }
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role, cleaner_id")
     .eq("user_id", data.user.id)
     .single();
-  if (!profile || profile.role !== role) return null;
+  if (!profile || profile.role !== role) {
+    console.warn(`[auth:${role}] user ${data.user.id}: ${profileError?.message ?? `profile role ${profile?.role}`}`);
+    return null;
+  }
   return { userId: data.user.id, role: profile.role, cleanerId: profile.cleaner_id };
 }

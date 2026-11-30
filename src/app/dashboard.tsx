@@ -106,6 +106,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           <p className="mt-2 text-lg text-muted">Työnjohto · {fmtDate(date)}</p>
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
+          <a
+            href="/siivooja"
+            target="_blank"
+            rel="noopener"
+            className="press inline-flex min-h-11 items-center border-2 border-ink px-3 font-semibold"
+          >
+            Avaa Sannan puhelinnäkymä ↗
+          </a>
           <button onClick={reset} disabled={busy} className="press min-h-11 border-2 border-ink px-3 font-semibold">
             Nollaa demo
           </button>
@@ -156,6 +164,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
       {error && (
         <p role="alert" className="mt-6 font-semibold text-signal">
           {error}
+          {error.startsWith("Kirjaudu") && (
+            <>
+              {" "}
+              <a href="/login" className="underline">
+                Kirjaudu uudelleen
+              </a>
+            </>
+          )}
         </p>
       )}
 
