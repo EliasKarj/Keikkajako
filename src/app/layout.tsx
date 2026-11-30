@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   description: "Sijaisjärjestelyt kotisiivoukseen – demo Kotovan ennakkotehtävään",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fi" className={`${schibsted.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
