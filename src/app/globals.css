@@ -81,6 +81,22 @@ body {
   animation: enter 220ms ease-out both;
 }
 
+/* Demo panel grows out of its toggle button (bottom right) */
+@keyframes dock-open {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dock-open {
+  transform-origin: bottom right;
+  animation: dock-open 200ms ease-out both;
+}
+
 @keyframes pulse-once {
   50% {
     transform: scale(1.04);

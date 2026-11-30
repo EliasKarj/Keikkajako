@@ -4,10 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { addDays, fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
-import { DEMO_CLOCK_MIN } from "@/lib/demo/generate";
 import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
+import DemoDock from "./demo-dock";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
 import {
@@ -306,7 +306,7 @@ export default function Dashboard({
         </div>
       </section>
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 pt-6 pb-24 sm:px-6">
         {error && (
           <p
             role="alert"
@@ -520,61 +520,6 @@ export default function Dashboard({
                 </ul>
               </Card>
             )}
-            {!plan && (
-              <Card className="p-5">
-                <h2 className="text-base font-semibold">Kokeile demoa</h2>
-                <ol className="mt-3 space-y-4 text-sm">
-                  <li>
-                    <p className="font-medium">1. Normaali päivä</p>
-                    <p className="text-muted">
-                      Aloita ja kuittaa keikkoja Sannan puhelimessa. Taulu
-                      päivittyy heti.
-                    </p>
-                    <a
-                      href="/siivooja"
-                      target="_blank"
-                      rel="noopener"
-                      className={`${buttonClass("secondary")} mt-2`}
-                    >
-                      Avaa Sannan puhelinnäkymä ↗
-                    </a>
-                  </li>
-                  <li>
-                    <p className="font-medium">
-                      2. Poikkeus: siivooja sairastuu
-                    </p>
-                    <p className="text-muted">
-                      {scenarioDone
-                        ? `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit ovat alla.`
-                        : scenarioReported
-                          ? `${scenarioName} on sairas. Ilmoitus näkyy taulun yläpuolella.`
-                          : `Klo ${fmtTime(DEMO_CLOCK_MIN)} ${scenarioName} ilmoittaa tekstiviestillä olevansa sairas. Ilmoitus tulee rajapinnan kautta (POST /api/absences). Sijaiset lasketaan tilanteesta klo ${fmtTime(DEMO_CLOCK_MIN)}, joten ketään ei lähetetä ennen sitä.`}
-                    </p>
-                    {!scenarioReported && (
-                      <button
-                        onClick={() => receiveSms(SCENARIO_CLEANER)}
-                        disabled={busy}
-                        className={`${buttonClass("primary")} mt-2`}
-                      >
-                        {busy
-                          ? "Lasketaan…"
-                          : "Simuloi Liisan sairastumisilmoitus"}
-                      </button>
-                    )}
-                  </li>
-                  <li>
-                    <p className="font-medium">3. Alusta</p>
-                    <button
-                      onClick={reset}
-                      disabled={busy}
-                      className={`${buttonClass("secondary")} mt-2`}
-                    >
-                      Nollaa demo
-                    </button>
-                  </li>
-                </ol>
-              </Card>
-            )}
             {plan ? (
               <PlanPanel
                 plan={plan}
@@ -631,6 +576,15 @@ export default function Dashboard({
           </div>
         </div>
       </main>
+
+      <DemoDock
+        scenarioName={scenarioName}
+        scenarioReported={scenarioReported}
+        scenarioDone={scenarioDone}
+        busy={busy}
+        onSimulate={() => receiveSms(SCENARIO_CLEANER)}
+        onReset={reset}
+      />
     </div>
   );
 }

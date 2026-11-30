@@ -29,7 +29,8 @@ Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin vä
 Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).
 
 **Poikkeus: siivooja sairastuu**
-3. Paina oikean reunan "Kokeile demoa" -laatikossa **Simuloi Liisan sairastumisilmoitus**. Taulun yläpuolelle
+3. Avaa ruudun oikeasta alakulmasta **Demon ohjaus** ja paina **Simuloi Liisan sairastumisilmoitus**.
+   (Paneeli on oletuksena suljettu, jotta työnjohtajan näkymä näyttää oikealta työkalulta.) Taulun yläpuolelle
    ilmestyy poikkeusilmoitus: Liisalla on tänään kolme keikkaa ilman tekijää. Paina **Näytä ehdotus sijaisista**.
 4. Lue ehdotus: kaksi keikkaa saa sijaisen, ja jokaisella valinnalla on euromääräinen perustelu.
    Kumpulan keikka myöhästyy yli 30 minuuttia, joten asiakkaalta pitää varmistaa oven avaus.
