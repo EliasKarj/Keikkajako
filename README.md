@@ -27,6 +27,10 @@ Kirjautumissivun "Demotunnukset"-napit kirjaavat suoraan sisään. Roolit voi av
    0 käynnissä, 17 tulossa.") ja edistymispalkki päivittyvät.
 
 Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).
+Taulun alla **Viikon tilanne** näyttää kaksi kaaviota: varatut tunnit päivittäin suhteessa käytettävissä olevaan
+työaikaan sekä sairastumiset viikoittain. Kuormitus lasketaan oikeista keikoista, joten se muuttuu, kun keikkoja
+siirretään tai perutaan. Sairastumisten aiemmat viikot ovat esimerkkidataa, kuluva viikko tulee oikeista
+ilmoituksista.
 
 **Poikkeus: siivooja sairastuu**
 3. Avaa ruudun oikeasta alakulmasta **Demon ohjaus** ja paina **Simuloi Liisan sairastumisilmoitus**.

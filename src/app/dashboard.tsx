@@ -10,6 +10,7 @@ import type { OutboxView, VisitView } from "@/lib/view";
 import DemoDock from "./demo-dock";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
+import WeekCharts from "./week-charts";
 import {
   Avatar,
   Card,
@@ -463,6 +464,8 @@ export default function Dashboard({
                 cleanerName={cleanerName}
               />
             </Card>
+
+            <WeekCharts date={date} weekDays={weekDays} visits={visits} cleaners={cleaners} absentIds={absentIds} />
 
           </div>
 
