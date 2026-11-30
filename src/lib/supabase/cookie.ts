@@ -10,5 +10,10 @@ export const AUTH_COOKIE: Record<Role, string> = {
   cleaner: "kj-auth-cleaner",
 };
 
+/** Which session the proxy keeps fresh on a path. Moving visits is the supervisor's job. */
 export const roleForPath = (path: string): Role =>
-  path.startsWith("/siivooja") || path.startsWith("/api/visits") ? "cleaner" : "supervisor";
+  path.startsWith("/api/visits/move")
+    ? "supervisor"
+    : path.startsWith("/siivooja") || path.startsWith("/api/visits")
+      ? "cleaner"
+      : "supervisor";

@@ -113,3 +113,72 @@ export function buildMessages(
 
   return out;
 }
+
+/**
+ * Messages for a manual move by the supervisor.
+ * - The customer always hears about a new time (even with "none": a changed appointment is not
+ *   a routine notice). A new cleaner alone follows their chosen channel.
+ * - The new cleaner gets the visit details; the old one hears it was taken off their day
+ *   (not when they are off sick: they are not working anyway).
+ */
+export function buildMoveMessages(m: {
+  visit: Visit;
+  customer: Customer;
+  toCleaner: Cleaner;
+  toStartMin: number;
+  /** Null when there was no cleaner, or they are off sick */
+  oldCleaner: Cleaner | null;
+}): OutgoingMessage[] {
+  const { visit, customer, toCleaner, toStartMin, oldCleaner } = m;
+  const out: OutgoingMessage[] = [];
+  const day = fmtDate(visit.date);
+  const oldTime = fmtTime(visit.startMin);
+  const newTime = fmtTime(toStartMin);
+  const timeChanged = visit.startMin !== toStartMin;
+  const cleanerChanged = visit.cleanerId !== toCleaner.id;
+
+  if (timeChanged || customer.notifyPreference !== "none") {
+    out.push({
+      visitId: visit.id,
+      channel: customer.notifyPreference === "email" ? "email" : "sms",
+      recipient: customer.name,
+      body: timeChanged
+        ? `Hei! Siivouksesi ${day} siirtyy klo ${oldTime} → klo ${newTime}` +
+          (cleanerChanged ? `, ja sen tekee ${firstName(toCleaner)}` : "") +
+          `. Jos uusi aika ei sovi, vastaa tähän viestiin. ${SIGNATURE}`
+        : `Hei! Siivouksesi ${day} klo ${newTime} tekee ${firstName(toCleaner)}. ${SIGNATURE}`,
+    });
+  }
+
+  const notes = [
+    `sisäänpääsy: ${ACCESS_TEXT[customer.access]}`,
+    customer.petAllergy ? "allergikkokoti" : null,
+    customer.hasPets ? "lemmikkejä" : null,
+  ].filter(Boolean);
+  if (cleanerChanged) {
+    out.push({
+      visitId: visit.id,
+      channel: "internal",
+      recipient: toCleaner.name,
+      body:
+        `Sinulle siirrettiin keikka ${day} klo ${newTime}: ${customer.name}, ${customer.district}, ` +
+        `${visit.durationMin} min. ${capitalize(notes.join(", "))}.`,
+    });
+    if (oldCleaner) {
+      out.push({
+        visitId: visit.id,
+        channel: "internal",
+        recipient: oldCleaner.name,
+        body: `Keikkasi ${day} klo ${oldTime} (${customer.name}) siirrettiin toiselle siivoojalle.`,
+      });
+    }
+  } else {
+    out.push({
+      visitId: visit.id,
+      channel: "internal",
+      recipient: toCleaner.name,
+      body: `Keikkasi ${day} (${customer.name}, ${customer.district}) siirtyy klo ${oldTime} → klo ${newTime}.`,
+    });
+  }
+  return out;
+}

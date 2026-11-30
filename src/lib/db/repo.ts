@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEMO_CLOCK_MIN, generateDemoData } from "@/lib/demo/generate";
 import { buildMessages } from "@/lib/planner/messages";
+import { checkMove } from "@/lib/planner/move";
 import { planAbsence, planSignature, replanVisit } from "@/lib/planner/planner";
 import { addDays, fmtDate, fmtTime, parseTime } from "@/lib/planner/time";
 import type { Candidate, Plan, Visit } from "@/lib/planner/types";
@@ -488,3 +489,63 @@ export async function respondToCustomer(db: SupabaseClient, visitId: string, act
   );
   return { result: r.proposal ? ("new_proposal" as const) : ("no_slot" as const) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Manual moves (the supervisor drags a visit on the board)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Moves one visit to another cleaner and/or time on the same day.
+ * - `from` is where the supervisor saw the visit. If it has moved since, nothing is written (409).
+ * - The rules are checked again here with the same function the browser used for the preview;
+ *   a blocked move is refused (422). Warnings were shown and accepted in the confirmation dialog.
+ * - Writing uses respond_visit: the row is only updated if it is still exactly as loaded, and the
+ *   messages and the audit row go in the same transaction.
+ */
+export async function moveVisit(
+  db: SupabaseClient,
+  visitId: string,
+  to: { cleanerId: string; startMin: number },
+  from: { cleanerId: string | null; startMin: number },
+  actor: string,
+  today: string,
+) {
+  const row = await loadVisitRow(db, visitId);
+  if (row.cleaner_id !== from.cleanerId || parseTime(row.start_time) !== from.startMin) {
+    throw new HttpError(409, "Keikka on siirtynyt sillä välin. Päivitä näkymä ja yritä uudelleen.");
+  }
+  if (row.pending_consent) throw new HttpError(422, "Keikka odottaa sijaisen vastausta, joten sitä ei voi siirtää nyt");
+
+  const world = await loadWorld(db, row.date);
+  const check = checkMove({
+    visit: visitFromRow(row),
+    toCleanerId: to.cleanerId,
+    toStartMin: to.startMin,
+    cleaners: world.cleaners,
+    customers: world.customers,
+    visits: world.visits,
+    absences: world.absences,
+    nowMin: row.date === today ? DEMO_CLOCK_MIN : undefined,
+  });
+  if (check.blockers.length) throw new HttpError(422, check.blockers.join(". "));
+  if (!check.changed) return { moved: false, messages: [], warnings: [] };
+
+  await writeResponse(
+    db,
+    row,
+    {
+      cleaner_id: to.cleanerId,
+      date: row.date,
+      start_time: toPgTime(to.startMin),
+      status: "scheduled",
+      pending_consent: false,
+      // A door confirmation was about a substitute arriving late; the customer now gets the new time instead
+      needs_door_confirmation: false,
+    },
+    check.messages,
+    actor,
+    "visit_moved",
+  );
+  return { moved: true, messages: check.messages, warnings: check.warnings };
+}
+
