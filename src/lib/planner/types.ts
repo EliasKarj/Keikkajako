@@ -80,6 +80,11 @@ export interface PlannerConfig {
    * cleaners already working at that time are preferred.
    */
   dayExtensionEurPerHour: number;
+  /**
+   * Waiting between visits is bad for the cleaner and wasted working time. Each hour of extra
+   * waiting the visit creates costs this much; filling an existing gap earns the same back.
+   */
+  idleEurPerHour: number;
 }
 
 export const DEFAULT_CONFIG: PlannerConfig = {
@@ -94,6 +99,7 @@ export const DEFAULT_CONFIG: PlannerConfig = {
   familiarityBonusEur: 6,
   regularCleanerBonusEur: 10,
   dayExtensionEurPerHour: 6,
+  idleEurPerHour: 8,
 };
 
 export interface ScoreLine {

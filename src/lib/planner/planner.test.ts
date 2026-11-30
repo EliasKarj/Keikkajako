@@ -393,3 +393,33 @@ describe("replanVisit: answers to proposals", () => {
     expect(r.proposal?.startMin).toBe(9 * 60);
   });
 });
+
+describe("waiting times and early visits (feedback)", () => {
+  const customers = [cust("A", KALLIO), cust("B", TOOLO), cust("D", VUOSAARI)];
+
+  it("the commute to the first visit happens before the shift, so an 8.00 visit can start at 8.00", () => {
+    const r = evaluateCandidate(visit("v", "B", null, 8), cleaner("x", KALLIO), [], ctxFor(customers), { allowDelay: false });
+    expect("totalCost" in r && r.newStartMin).toBe(8 * 60);
+  });
+
+  it("an 8.00 visit can be rescheduled to another day at 8.00", () => {
+    const cleaners = [cleaner("sick", KALLIO), cleaner("x", TOOLO)];
+    const visits = [visit("v1", "A", "sick", 8), visit("busy", "B", "x", 8, { durationMin: 540 })];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {}, absences: [{ cleanerId: "sick", date: "2026-12-04" }] });
+    expect(plan.reschedules[0].proposal).toEqual({ date: "2026-12-04", startMin: 8 * 60, cleanerId: "x" });
+  });
+
+  it("penalises leaving a cleaner waiting, and prefers filling an existing gap", () => {
+    // "gappy" has 8–10 and 14–16 in Töölö: an 11.00 visit in Töölö fills the gap.
+    // "early" has 8–10 only: the same visit leaves an hour of waiting and extends nothing else.
+    const ctx = ctxFor(customers);
+    const gappy = [visit("g1", "B", "x", 8, { durationMin: 120 }), visit("g2", "B", "x", 14, { durationMin: 120 })];
+    const lonely = [visit("l1", "B", "y", 8, { durationMin: 120 })];
+    const fill = evaluateCandidate(visit("v", "B", null, 11, { durationMin: 120 }), cleaner("x", TOOLO), gappy, ctx);
+    const waits = evaluateCandidate(visit("v", "B", null, 11, { durationMin: 120 }), cleaner("y", TOOLO), lonely, ctx);
+    if (!("totalCost" in fill) || !("totalCost" in waits)) throw new Error("expected candidates");
+    expect(fill.lines.some((l) => l.label.startsWith("Täyttää tyhjän välin"))).toBe(true);
+    expect(waits.lines.some((l) => l.label.startsWith("Odotusta"))).toBe(true);
+    expect(fill.totalCost).toBeLessThan(waits.totalCost);
+  });
+});

@@ -79,6 +79,35 @@ describe("answers to proposals (repo + SQL)", () => {
 
   it("answering twice fails instead of writing twice", async () => {
     await respondToCustomer(pgliteClient(db), rescheduled, true, "supervisor");
-    await expect(respondToCustomer(pgliteClient(db), rescheduled, true, "supervisor")).rejects.toThrow(/ei ole ehdotettua aikaa/);
+    await expect(respondToCustomer(pgliteClient(db), rescheduled, true, "supervisor")).rejects.toThrow(/ei odota uutta aikaa/);
+  });
+});
+
+describe("a visit with no free time is never stuck", () => {
+  let db: PGlite;
+  let rescheduled: string;
+  beforeEach(async () => {
+    db = await setup();
+    const { plan } = await applyPlan(pgliteClient(db), "liisa", data.demoDate, "test", null);
+    rescheduled = plan.reschedules[0].visitId;
+    // Simulate "no slot found": the proposal was cleared
+    await db.query("update visits set cleaner_id = null where id = $1", [rescheduled]);
+  });
+
+  it("accept/decline are refused with a clear message", async () => {
+    await expect(respondToCustomer(pgliteClient(db), rescheduled, "accept", "supervisor")).rejects.toThrow(/Etsi aika uudelleen/);
+  });
+
+  it("'retry' searches again and finds a slot", async () => {
+    const r = await respondToCustomer(pgliteClient(db), rescheduled, "retry", "supervisor");
+    expect(r.result).toBe("new_proposal");
+    expect((await row(db, rescheduled)).cleaner_id).not.toBeNull();
+  });
+
+  it("'cancel' cancels the visit and confirms it to the customer", async () => {
+    await respondToCustomer(pgliteClient(db), rescheduled, "cancel", "supervisor");
+    expect((await row(db, rescheduled)).status).toBe("unassigned");
+    const msg = await db.query<{ body: string }>("select body from outbox where visit_id = $1 order by created_at desc limit 1", [rescheduled]);
+    expect(msg.rows[0].body).toMatch(/on peruttu/);
   });
 });

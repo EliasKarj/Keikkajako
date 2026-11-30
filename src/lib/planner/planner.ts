@@ -96,10 +96,13 @@ export function evaluateCandidate(
   const prevLoc: GeoPoint = prevCustomer ?? cleaner.home;
   const nextLoc: GeoPoint = nextCustomer ?? cleaner.home;
   const prevEnd = prev ? prev.startMin + prev.durationMin : cleaner.shiftStartMin;
-  // Nobody can leave before the current time
-  const departure = Math.max(prevEnd, opts.nowMin ?? 0);
-
-  const arrival = departure + travelMin(prevLoc, customer, cfg);
+  const travelIn = travelMin(prevLoc, customer, cfg);
+  // Between visits: leave when the previous one ends (but not before "now").
+  // First visit of the day: the commute happens before the shift, so the cleaner can be there at
+  // the start of the shift, as long as there is still time to travel from now.
+  const arrival = prev
+    ? Math.max(prevEnd, opts.nowMin ?? 0) + travelIn
+    : Math.max(cleaner.shiftStartMin, (opts.nowMin ?? -Infinity) + travelIn);
   const newStartMin = Math.max(visit.startMin, arrival);
   const delayMin = newStartMin - visit.startMin;
 
@@ -160,6 +163,22 @@ export function evaluateCandidate(
     lines.push({
       label: `Päivä pitenee ${(dayExtensionMin / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h → kysy siivoojalta`,
       eur: (dayExtensionMin / 60) * cfg.dayExtensionEurPerHour,
+    });
+  }
+
+  // Waiting time: how much idle time this visit adds to (or removes from) the cleaner's day
+  const travelOut = next ? travelMin(customer, nextLoc, cfg) : 0;
+  const idleBefore = prev ? newStartMin - arrival : 0;
+  const idleAfter = next ? next.startMin - (newEnd + travelOut) : 0;
+  const idleBeforeInsert = prev && next ? next.startMin - (prevEnd + travelMin(prevLoc, nextLoc, cfg)) : 0;
+  const idleDelta = idleBefore + idleAfter - idleBeforeInsert;
+  if (Math.abs(idleDelta) >= 15) {
+    lines.push({
+      label:
+        idleDelta > 0
+          ? `Odotusta keikkojen välissä +${idleDelta} min`
+          : `Täyttää tyhjän välin (odotus −${-idleDelta} min)`,
+      eur: (idleDelta / 60) * cfg.idleEurPerHour,
     });
   }
 

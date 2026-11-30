@@ -75,6 +75,11 @@ Keikkajako tekee kaksi asiaa:
 - **Ei-vastaus käynnistää uuden laskennan.** Kieltäytynyttä sijaista ei ehdoteta samaan keikkaan uudelleen, ja
   asiakkaan hylkäämän päivän jälkeen haetaan seuraava vapaa aika. Vastaus tallennetaan samalla periaatteella kuin
   hyväksyntä: yhdessä transaktiossa ja vain, jos keikan tila ei ole muuttunut välissä (`respond_visit`).
+- **Ei turhia odotusaikoja.** Pisteytys laskee, paljonko keikka lisää tai vähentää siivoojan odotusta keikkojen
+  välissä: tyhjän välin täyttäminen on plussaa, uusi odotus miinusta. Työmatka päivän ensimmäiselle keikalle
+  tehdään ennen vuoron alkua, joten aamun keikat voi hoitaa sovittuun aikaan.
+- **Mikään keikka ei jää jumiin.** Jos uutta aikaa ei löydy viikon sisällä, työnjohtaja voi etsiä uudelleen
+  (aikataulut ovat voineet vapautua) tai perua keikan, jolloin asiakkaalle lähtee vahvistus.
 - **Kotisiivouksen säännöt:** työvuorot, päällekkäisyydet, allergikkokoti ei saa siivoojaa suoraan
   lemmikkitaloudesta, ja ovisääntö: jos asiakas avaa oven itse ja siivooja on yli 30 min myöhässä,
   avaus varmistetaan.
@@ -139,7 +144,7 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 
 ## Testaus
 
-- **61 testiä** (`npm test`, Vitest):
+- **67 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen

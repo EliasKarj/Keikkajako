@@ -411,15 +411,37 @@ export async function respondToConsent(
  * Yes: the visit is booked; the cleaner is told.
  * No: the next free slot after the declined day is proposed (or "we will call you" if none).
  */
-export async function respondToCustomer(db: SupabaseClient, visitId: string, accept: boolean, actor: string) {
+export type CustomerAction = "accept" | "decline" | "retry" | "cancel";
+
+export async function respondToCustomer(db: SupabaseClient, visitId: string, action: CustomerAction | boolean, actor: string) {
+  if (typeof action === "boolean") action = action ? "accept" : "decline";
   const row = await loadVisitRow(db, visitId);
-  if (row.status !== "needs_reschedule" || !row.cleaner_id) throw new HttpError(409, "Keikalle ei ole ehdotettua aikaa.");
+  if (row.status !== "needs_reschedule") throw new HttpError(409, "Keikka ei odota uutta aikaa. Päivitä näkymä.");
+  const hasProposal = Boolean(row.cleaner_id);
+  if ((action === "accept" || action === "decline") && !hasProposal) {
+    throw new HttpError(409, "Keikalle ei ole ehdotettua aikaa. Etsi aika uudelleen tai peru keikka.");
+  }
   const world = await loadWorld(db, row.date);
   const customer = world.customers.find((c) => c.id === row.customer_id)!;
-  const cleaner = world.cleaners.find((c) => c.id === row.cleaner_id)!;
   const current = visitFromRow(row);
+  const original = originalOf(row);
 
-  if (accept) {
+  // The customer does not want a new time (or one cannot be agreed): cancel and confirm it
+  if (action === "cancel") {
+    const msgs = [
+      {
+        visitId,
+        channel: customer.notifyPreference === "email" ? "email" : "sms",
+        recipient: customer.name,
+        body: `Hei! Vahvistamme, että siivouksesi ${fmtDate(original.date)} klo ${fmtTime(original.startMin)} on peruttu. Terveisin, Keikkajako (demo)`,
+      },
+    ];
+    await writeResponse(db, row, { cleaner_id: null, date: row.date, start_time: row.start_time, status: "unassigned", pending_consent: false, needs_door_confirmation: false }, msgs, actor, "visit_cancelled");
+    return { result: "cancelled" as const };
+  }
+
+  if (action === "accept") {
+    const cleaner = world.cleaners.find((c) => c.id === row.cleaner_id)!;
     const msgs = [
       {
         visitId,
@@ -432,14 +454,16 @@ export async function respondToCustomer(db: SupabaseClient, visitId: string, acc
     return { result: "booked" as const };
   }
 
-  const original = originalOf(row);
+  // decline: the next slot after the declined day; retry (no slot found earlier): search again
+  // from the original day, since schedules may have freed up since
+  const searchWorld = action === "retry" ? await loadWorld(db, original.date) : world;
   const r = replanVisit({
     date: original.date,
     absentCleanerId: row.original_cleaner_id ?? "",
-    ...world,
-    visits: world.visits.filter((v) => v.id !== visitId),
+    ...searchWorld,
+    visits: searchWorld.visits.filter((v) => v.id !== visitId),
     visit: original,
-    rescheduleAfter: row.date,
+    rescheduleAfter: action === "retry" ? original.date : row.date,
   });
   const msgs = buildMessages(
     miniPlan(row.original_cleaner_id ?? "", original.date, { reschedules: [{ visitId, reasons: [], proposal: r.proposal }] }),
@@ -460,7 +484,7 @@ export async function respondToCustomer(db: SupabaseClient, visitId: string, acc
     },
     msgs,
     actor,
-    "reschedule_declined",
+    action === "retry" ? "reschedule_retried" : "reschedule_declined",
   );
   return { result: r.proposal ? ("new_proposal" as const) : ("no_slot" as const) };
 }

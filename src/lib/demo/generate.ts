@@ -259,7 +259,8 @@ export function generateDemoData(today: string): DemoData {
         const cust = addCustomer(pick(HOME_DISTRICTS[c.id]), c.id);
         const startMin = t;
         addVisit(date, cust, c.id, `${Math.floor(startMin / 60)}.${String(startMin % 60).padStart(2, "0")}`, dur, rnd() < 0.1 ? "windows" : "regular");
-        t = startMin + dur + 30 + (rnd() < 0.5 ? 60 : 0);
+        // Next visit after a short transfer: real schedules avoid long idle gaps
+        t = startMin + dur + 30;
       }
     }
   }

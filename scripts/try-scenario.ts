@@ -2,7 +2,7 @@ import { generateDemoData } from "../src/lib/demo/generate";
 import { planAbsence } from "../src/lib/planner/planner";
 import { fmtTime } from "../src/lib/planner/time";
 const data = generateDemoData(process.argv[2] ?? "2026-12-03");
-const plan = planAbsence({ date: data.demoDate, absentCleanerId: data.scenarioCleanerId, cleaners: data.cleaners, customers: data.customers, visits: data.visits, history: data.history });
+const plan = planAbsence({ date: data.demoDate, absentCleanerId: data.scenarioCleanerId, cleaners: data.cleaners, customers: data.customers, visits: data.visits, history: data.history, nowMin: 405 });
 const cust = new Map(data.customers.map(c=>[c.id,c]));
 const vis = new Map(data.visits.map(v=>[v.id,v]));
 for (const a of plan.assignments) { const v=vis.get(a.visitId)!; const c=cust.get(v.customerId)!;

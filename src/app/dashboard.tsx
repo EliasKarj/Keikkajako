@@ -120,7 +120,7 @@ export default function Dashboard({
   // Everything that waits for someone's answer: substitutes asked, and new times offered to customers
   const awaitingConsent = visits.filter((v) => v.pendingConsent);
   const awaitingCustomer = visits.filter((v) => v.status === "needs_reschedule");
-  const awaitingCount = awaitingConsent.length + awaitingCustomer.filter((v) => v.cleanerId).length;
+  const awaitingCount = awaitingConsent.length + awaitingCustomer.length;
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
   const doneCount = visits.filter(
@@ -196,8 +196,14 @@ export default function Dashboard({
     }
   }
 
-  async function respond(visitId: string, kind: "consent" | "customer", accept: boolean) {
-    const json = await call("/api/visits/respond", { method: "POST", body: JSON.stringify({ visitId, kind, accept }) });
+  async function respond(
+    visitId: string,
+    kind: "consent" | "customer",
+    answer: boolean | "retry" | "cancel",
+  ) {
+    const body =
+      typeof answer === "boolean" ? { visitId, kind, accept: answer } : { visitId, kind, action: answer };
+    const json = await call("/api/visits/respond", { method: "POST", body: JSON.stringify(body) });
     if (!json) return;
     const who = json.cleanerId ? cleanerName(json.cleanerId) : null;
     setNotice(
@@ -208,6 +214,7 @@ export default function Dashboard({
         booked: "Siirto vahvistettu. Siivoojalle lähti viesti.",
         new_proposal: "Asiakkaalle ehdotettiin seuraavaa vapaata aikaa.",
         no_slot: "Vapaata aikaa ei löytynyt viikon sisällä. Sovi aika asiakkaan kanssa.",
+        cancelled: "Keikka peruttu. Asiakkaalle lähti vahvistus.",
       }[json.result as string] ?? null,
     );
     router.refresh();
@@ -502,8 +509,18 @@ export default function Dashboard({
                         <p className="text-muted">
                           {v.cleanerId
                             ? `Ehdotettu ${fmtDate(v.date)} klo ${fmtTime(v.startMin)}, ${cleanerName(v.cleanerId)}`
-                            : "Vapaata aikaa ei löytynyt. Sovi aika asiakkaan kanssa."}
+                            : "Vapaata aikaa ei löytynyt viikon sisällä."}
                         </p>
+                        {!v.cleanerId && (
+                          <div className="flex flex-wrap gap-2">
+                            <button onClick={() => respond(v.id, "customer", "retry")} disabled={busy} className={buttonClass("primary")}>
+                              Etsi aika uudelleen
+                            </button>
+                            <button onClick={() => respond(v.id, "customer", "cancel")} disabled={busy} className={buttonClass("secondary")}>
+                              Peru keikka
+                            </button>
+                          </div>
+                        )}
                         {v.cleanerId && (
                           <div className="flex flex-wrap gap-2">
                             <button onClick={() => respond(v.id, "customer", true)} disabled={busy} className={buttonClass("primary")}>
