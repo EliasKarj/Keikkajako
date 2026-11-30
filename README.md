@@ -7,7 +7,7 @@ siivoojaviestit syntyvät valmiiksi.
 Demo Kotova Oy:n Software Developer Trainee -ennakkotehtävään. Kaikki tiedot ovat kuvitteellisia, eikä
 viestejä lähetetä oikeasti.
 
-**Demo:** [DEMOLINKKI]
+**Demo:** keikkajako.vercel.app
 
 | Rooli | Tunnus | Salasana |
 |---|---|---|
