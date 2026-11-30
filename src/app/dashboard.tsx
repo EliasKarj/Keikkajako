@@ -9,7 +9,7 @@ import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
-import { Avatar, Card, CardHeader, IconCheck, IconMail, IconSms, IconUser, LogoMark, buttonClass } from "./ui";
+import { Avatar, Card, CardHeader, IconMail, IconSms, IconUser, LogoMark, buttonClass } from "./ui";
 
 interface Props {
   date: string;
@@ -27,10 +27,6 @@ const CHANNEL = {
   email: { label: "Sähköposti", Icon: IconMail },
   internal: { label: "Siivoojalle", Icon: IconUser },
 } as const;
-
-const NUMBER_WORDS = ["nolla", "yksi", "kaksi", "kolme", "neljä", "viisi", "kuusi", "seitsemän", "kahdeksan", "yhdeksän"];
-const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const longDate = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
@@ -75,8 +71,6 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   const workingCount = cleaners.filter((c) => c.workDays.includes(isoWeekday(date)) && !absentIds.includes(c.id)).length;
   const todayCount = visits.filter((v) => v.date === date && v.status !== "needs_reschedule").length;
 
-  // Guided demo: 1 = report, 2 = review, 3 = done
-  const step = scenarioDone ? 3 : scenarioReported || plan?.absentCleanerId === SCENARIO_CLEANER ? 2 : 1;
 
   async function call(url: string, init?: RequestInit) {
     setBusy(true);
@@ -142,17 +136,15 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     router.refresh();
   }
 
-  const steps = [{ title: "Sairastumisilmoitus" }, { title: "Ehdotus" }, { title: "Hyväksyntä" }];
-
-  // The headline is the status of the morning in one sentence
-  const scenarioName = cleanerName(SCENARIO_CLEANER);
-  const open = openFor(SCENARIO_CLEANER);
+  // The main view is work tracking: how far the day has progressed
+  const today = visits.filter((v) => v.date === date && v.status !== "needs_reschedule");
+  const inProgress = today.filter((v) => v.status === "in_progress").length;
+  const upcoming = today.filter((v) => v.status === "scheduled").length;
   const headline =
-    step === 1
-      ? `Klo 6.45 ${scenarioName} ilmoittaa olevansa sairas. Hänellä on tänään kolme keikkaa.`
-      : step === 2
-        ? `${scenarioName} on sairas. ${capitalize(numberWord(open))} ${open === 1 ? "keikka on" : "keikkaa on"} ilman tekijää.`
-        : `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit asiakkaille ja sijaisille ovat valmiina.`;
+    doneCount === todayCount && todayCount > 0
+      ? `Kaikki ${todayCount} keikkaa on tehty.`
+      : `${todayCount} keikkaa tänään. ${doneCount} tehty, ${inProgress} käynnissä, ${upcoming} tulossa.`;
+  const scenarioName = cleanerName(SCENARIO_CLEANER);
 
   return (
     <div className="min-h-screen">
@@ -170,11 +162,6 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
               <span className="sm:hidden">Sanna</span>
               <span aria-hidden>↗</span>
             </a>
-            <span className="hidden sm:block">
-              <button onClick={reset} disabled={busy} className={buttonClass("ghost")}>
-                Nollaa demo
-              </button>
-            </span>
             <span className="mx-1 hidden h-5 w-px bg-line md:block" />
             <div className="hidden items-center gap-2 md:flex">
               <Avatar name="Työn johtaja" />
@@ -189,59 +176,22 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
       </header>
 
       <section className="border-b border-line bg-surface">
-        <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
           <p className="text-muted">
-            {longDate(date)}. Työssä {workingCount} siivoojaa, {doneCount}/{todayCount} keikkaa tehty.
+            {longDate(date)}. Työssä {workingCount} siivoojaa.
           </p>
-          <h1 aria-live="polite" className="mt-2 max-w-4xl text-3xl leading-[1.15] font-semibold text-balance sm:text-[2.6rem]">
+          <h1 aria-live="polite" className="mt-1 text-2xl leading-tight font-semibold text-balance sm:text-3xl">
             {headline}
           </h1>
-          <div className="mt-8 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            {/* The demo really is a sequence, so the steps are numbered */}
-            <ol className="flex flex-wrap gap-x-8 gap-y-3" aria-label="Demon vaiheet">
-              {steps.map((st, i) => {
-                const n = i + 1;
-                const done = n < step || step === 3;
-                const current = n === step && step !== 3;
-                return (
-                  <li key={st.title} className="flex items-center gap-2.5" aria-current={current ? "step" : undefined}>
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                        done ? "bg-primary text-white" : current ? "bg-ink text-white" : "border border-line text-muted"
-                      }`}
-                    >
-                      {done ? <IconCheck className="h-3.5 w-3.5" /> : n}
-                    </span>
-                    <span className={`text-sm ${current ? "font-semibold" : done ? "" : "text-muted"}`}>{st.title}</span>
-                  </li>
-                );
-              })}
-            </ol>
-            <div className="shrink-0">
-              {step === 1 && (
-                <button onClick={() => receiveSms(SCENARIO_CLEANER)} disabled={busy} className={buttonClass("primary", "lg")}>
-                  {busy ? "Lasketaan ehdotusta…" : "Vastaanota Liisan sairastumisilmoitus"}
-                </button>
-              )}
-              {step === 2 && !plan && (
-                <button onClick={() => showPlan(SCENARIO_CLEANER)} disabled={busy} className={buttonClass("primary", "lg")}>
-                  Näytä ehdotus
-                </button>
-              )}
-              {plan && step !== 3 && <p className="text-sm text-muted">Tarkista ehdotus ja hyväksy se oikealla.</p>}
-              {step === 3 && (
-                <button onClick={reset} disabled={busy} className={buttonClass("secondary", "lg")}>
-                  Aloita demo alusta
-                </button>
-              )}
+          {todayCount > 0 && (
+            <div
+              className="mt-4 flex h-2 max-w-3xl overflow-hidden rounded-full bg-bg"
+              role="img"
+              aria-label={`${doneCount} tehty, ${inProgress} käynnissä, ${upcoming} tulossa`}
+            >
+              <span className="bg-primary" style={{ width: `${(doneCount / todayCount) * 100}%` }} />
+              <span className="bg-primary-soft" style={{ width: `${(inProgress / todayCount) * 100}%` }} />
             </div>
-          </div>
-          {step === 1 && (
-            <p className="mt-4 max-w-3xl text-sm text-muted">
-              Normaalisti päivä etenee itsestään: siivoojat aloittavat ja kuittaavat keikat puhelimesta, ja eteneminen näkyy
-              taulussa heti (kokeile Sannan puhelinnäkymässä). Sairastumisilmoitus tulee rajapinnan kautta samalla tavalla kuin
-              oikeasta tekstiviestipalvelusta (<code>POST /api/absences</code>).
-            </p>
           )}
         </div>
       </section>
@@ -261,15 +211,21 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           </p>
         )}
 
+        {/* Exceptions appear only when there is one */}
         {pendingAbsent
-          .filter((id) => id !== SCENARIO_CLEANER && !plan)
+          .filter((id) => plan?.absentCleanerId !== id)
           .map((id) => (
-            <div key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-signal-soft px-4 py-3">
-              <p className="text-sm">
-                <b>{cleanerName(id)}</b> on sairas: {openFor(id)} keikkaa ilman tekijää.
+            <div
+              key={id}
+              role="alert"
+              className="enter flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-signal bg-signal-soft px-4 py-3"
+            >
+              <p>
+                <b>{cleanerName(id)}</b> on ilmoittanut olevansa sairas. {openFor(id)}{" "}
+                {openFor(id) === 1 ? "keikka on" : "keikkaa on"} ilman tekijää.
               </p>
               <button onClick={() => showPlan(id)} disabled={busy} className={buttonClass("dark")}>
-                Näytä ehdotus
+                Näytä ehdotus sijaisista
               </button>
             </div>
           ))}
@@ -358,6 +314,41 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           </div>
 
           <div className="space-y-6 xl:sticky xl:top-22">
+            {!plan && (
+              <Card className="p-5">
+                <h2 className="text-base font-semibold">Kokeile demoa</h2>
+                <ol className="mt-3 space-y-4 text-sm">
+                  <li>
+                    <p className="font-medium">1. Normaali päivä</p>
+                    <p className="text-muted">Aloita ja kuittaa keikkoja Sannan puhelimessa. Taulu päivittyy heti.</p>
+                    <a href="/siivooja" target="_blank" rel="noopener" className={`${buttonClass("secondary")} mt-2`}>
+                      Avaa Sannan puhelinnäkymä ↗
+                    </a>
+                  </li>
+                  <li>
+                    <p className="font-medium">2. Poikkeus: siivooja sairastuu</p>
+                    <p className="text-muted">
+                      {scenarioDone
+                        ? `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit ovat alla.`
+                        : scenarioReported
+                          ? `${scenarioName} on sairas. Ilmoitus näkyy taulun yläpuolella.`
+                          : `Klo 6.45 ${scenarioName} ilmoittaa tekstiviestillä olevansa sairas. Ilmoitus tulee rajapinnan kautta (POST /api/absences).`}
+                    </p>
+                    {!scenarioReported && (
+                      <button onClick={() => receiveSms(SCENARIO_CLEANER)} disabled={busy} className={`${buttonClass("primary")} mt-2`}>
+                        {busy ? "Lasketaan…" : "Simuloi Liisan sairastumisilmoitus"}
+                      </button>
+                    )}
+                  </li>
+                  <li>
+                    <p className="font-medium">3. Alusta</p>
+                    <button onClick={reset} disabled={busy} className={`${buttonClass("secondary")} mt-2`}>
+                      Nollaa demo
+                    </button>
+                  </li>
+                </ol>
+              </Card>
+            )}
             {plan ? (
               <PlanPanel
                 plan={plan}

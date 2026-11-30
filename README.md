@@ -23,11 +23,12 @@ Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin vä
 **Normaali työnkulku: päivä etenee**
 1. Kirjaudu työnjohtajana ja avaa **Avaa Sannan puhelinnäkymä**. Kirjaudu uudessa välilehdessä Sannana.
 2. Paina Sannan näkymässä **Aloita keikka** ja sitten **Merkitse valmiiksi**. Työnjohtajan taulussa keikka
-   muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja päivän eteneminen ("3/18 keikkaa tehty")
-   päivittyy.
+   muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja otsikko ("18 keikkaa tänään. 1 tehty,
+   0 käynnissä, 17 tulossa.") ja edistymispalkki päivittyvät.
 
 **Poikkeus: siivooja sairastuu**
-3. Paina työnjohtajan näkymässä **Vastaanota Liisan sairastumisilmoitus**. Liisalla on tänään kolme keikkaa.
+3. Paina oikean reunan "Kokeile demoa" -laatikossa **Simuloi Liisan sairastumisilmoitus**. Taulun yläpuolelle
+   ilmestyy poikkeusilmoitus: Liisalla on tänään kolme keikkaa ilman tekijää. Paina **Näytä ehdotus sijaisista**.
 4. Lue ehdotus: kaksi keikkaa saa sijaisen, ja jokaisella valinnalla on euromääräinen perustelu.
    Kumpulan keikka myöhästyy yli 30 minuuttia, joten asiakkaalta pitää varmistaa oven avaus.
    Allergikkokodin keikka siirtyy, koska ainoa lähellä oleva vapaa siivooja tulee koirataloudesta.
