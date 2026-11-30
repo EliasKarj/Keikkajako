@@ -26,6 +26,8 @@ Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin vä
    muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja otsikko ("18 keikkaa tänään. 1 tehty,
    0 käynnissä, 17 tulossa.") ja edistymispalkki päivittyvät.
 
+Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).
+
 **Poikkeus: siivooja sairastuu**
 3. Paina oikean reunan "Kokeile demoa" -laatikossa **Simuloi Liisan sairastumisilmoitus**. Taulun yläpuolelle
    ilmestyy poikkeusilmoitus: Liisalla on tänään kolme keikkaa ilman tekijää. Paina **Näytä ehdotus sijaisista**.
@@ -34,7 +36,9 @@ Kirjautumissivulla on pikanapit kummallekin. Roolit voi avata vierekkäisiin vä
    Allergikkokodin keikka siirtyy, koska ainoa lähellä oleva vapaa siivooja tulee koirataloudesta.
 5. Paina **Hyväksy ja lähetä viestit**. Sannan puhelimeen ilmestyy uusi sijaiskeikka, jonka hän voi aloittaa
    kuten muutkin, ja lähtevät viestit näkyvät työnjohtajan sivulla.
-6. **Nollaa demo** palauttaa lähtötilanteen.
+6. Avaa taulun välilehti **ti** (tai seuraava arkipäivä): allergiakodin siirtoehdotus näkyy siellä katkoviivalla
+   ehdotetun siivoojan rivillä, kunnes asiakas vastaa.
+7. **Nollaa demo** palauttaa lähtötilanteen.
 
 ## Ratkaistu ongelma
 

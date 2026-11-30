@@ -3,14 +3,23 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
+import { addDays, fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
 import { DEMO_CLOCK_MIN } from "@/lib/demo/generate";
 import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
-import { Avatar, Card, CardHeader, IconMail, IconSms, IconUser, LogoMark, buttonClass } from "./ui";
+import {
+  Avatar,
+  Card,
+  CardHeader,
+  IconMail,
+  IconSms,
+  IconUser,
+  LogoMark,
+  buttonClass,
+} from "./ui";
 
 interface Props {
   date: string;
@@ -22,7 +31,16 @@ interface Props {
 }
 
 const SCENARIO_CLEANER = "liisa";
-const WEEKDAYS = ["", "Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai", "Sunnuntai"];
+const WEEKDAYS = [
+  "",
+  "Maanantai",
+  "Tiistai",
+  "Keskiviikko",
+  "Torstai",
+  "Perjantai",
+  "Lauantai",
+  "Sunnuntai",
+];
 const CHANNEL = {
   sms: { label: "Tekstiviesti", Icon: IconSms },
   email: { label: "Sähköposti", Icon: IconMail },
@@ -34,12 +52,20 @@ const longDate = (date: string) => {
   return `${WEEKDAYS[isoWeekday(date)]} ${d}.${m}.${y}`;
 };
 
-export default function Dashboard({ date, cleaners, customers, visits, outbox, absentIds }: Props) {
+export default function Dashboard({
+  date,
+  cleaners,
+  customers,
+  visits,
+  outbox,
+  absentIds,
+}: Props) {
   const router = useRouter();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(SCENARIO_CLEANER);
+  const [viewDate, setViewDate] = useState(date);
 
   // Normal workflow: cleaners start and complete visits on their phones; refresh the board live
   useEffect(() => {
@@ -47,10 +73,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     let timer: ReturnType<typeof setTimeout> | undefined;
     const channel = db
       .channel("board")
-      .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => router.refresh(), 300);
-      })
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "visits" },
+        () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => router.refresh(), 300);
+        },
+      )
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -58,26 +88,55 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     };
   }, [router]);
 
-  const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
-  const visitById = useMemo(() => new Map(visits.map((v) => [v.id, v])), [visits]);
-  const cleanerName = (id: string | null) => cleaners.find((c) => c.id === id)?.name ?? "–";
+  // The board shows the working week ahead: today plus the next four working days
+  const weekDays = useMemo(() => {
+    const days = [date];
+    let d = date;
+    while (days.length < 5) {
+      d = addDays(d, 1);
+      if (isoWeekday(d) <= 5) days.push(d);
+    }
+    return days;
+  }, [date]);
+  const isToday = viewDate === date;
+
+  const customerById = useMemo(
+    () => new Map(customers.map((c) => [c.id, c])),
+    [customers],
+  );
+  const visitById = useMemo(
+    () => new Map(visits.map((v) => [v.id, v])),
+    [visits],
+  );
+  const cleanerName = (id: string | null) =>
+    cleaners.find((c) => c.id === id)?.name ?? "–";
 
   const openFor = (id: string) =>
-    visits.filter((v) => v.date === date && v.cleanerId === id && v.status === "scheduled").length;
+    visits.filter(
+      (v) => v.date === date && v.cleanerId === id && v.status === "scheduled",
+    ).length;
   const pendingAbsent = absentIds.filter((id) => openFor(id) > 0);
   const waiting = visits.filter((v) => v.status === "needs_reschedule");
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
-  const doneCount = visits.filter((v) => v.date === date && v.status === "done").length;
-  const workingCount = cleaners.filter((c) => c.workDays.includes(isoWeekday(date)) && !absentIds.includes(c.id)).length;
-  const todayCount = visits.filter((v) => v.date === date && v.status !== "needs_reschedule").length;
-
+  const doneCount = visits.filter(
+    (v) => v.date === date && v.status === "done",
+  ).length;
+  const workingCount = cleaners.filter(
+    (c) => c.workDays.includes(isoWeekday(date)) && !absentIds.includes(c.id),
+  ).length;
+  const todayCount = visits.filter(
+    (v) => v.date === date && v.status !== "needs_reschedule",
+  ).length;
 
   async function call(url: string, init?: RequestInit) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
+      const res = await fetch(url, {
+        headers: { "content-type": "application/json" },
+        ...init,
+      });
       const json = await res.json();
       if (res.status === 409 && json.plan) {
         // The situation changed after the preview: show the fresh plan instead of writing the old one
@@ -99,7 +158,12 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   async function receiveSms(cleanerId: string) {
     const json = await call("/api/absences", {
       method: "POST",
-      body: JSON.stringify({ cleanerId, date, source: "sms", reason: "Tekstiviesti klo 6.45: sairas" }),
+      body: JSON.stringify({
+        cleanerId,
+        date,
+        source: "sms",
+        reason: "Tekstiviesti klo 6.45: sairas",
+      }),
     });
     if (json) {
       setPlan(json.plan);
@@ -116,7 +180,11 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
     if (!plan) return;
     const json = await call("/api/plan", {
       method: "POST",
-      body: JSON.stringify({ cleanerId: plan.absentCleanerId, date, signature: planSignature(plan) }),
+      body: JSON.stringify({
+        cleanerId: plan.absentCleanerId,
+        date,
+        signature: planSignature(plan),
+      }),
     });
     if (json) {
       setPlan(null);
@@ -138,7 +206,9 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
   }
 
   // The main view is work tracking: how far the day has progressed
-  const today = visits.filter((v) => v.date === date && v.status !== "needs_reschedule");
+  const today = visits.filter(
+    (v) => v.date === date && v.status !== "needs_reschedule",
+  );
   const inProgress = today.filter((v) => v.status === "in_progress").length;
   const upcoming = today.filter((v) => v.status === "scheduled").length;
   const headline =
@@ -155,11 +225,20 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
             <LogoMark className="h-7 w-7" />
             <span className="text-lg font-semibold">Keikkajako</span>
             <span className="hidden h-5 w-px bg-line sm:block" />
-            <span className="hidden text-sm text-muted sm:block">Työnjohto</span>
+            <span className="hidden text-sm text-muted sm:block">
+              Työnjohto
+            </span>
           </div>
           <div className="flex items-center gap-2">
-            <a href="/siivooja" target="_blank" rel="noopener" className={buttonClass("secondary")}>
-              <span className="hidden sm:inline">Avaa Sannan puhelinnäkymä</span>
+            <a
+              href="/siivooja"
+              target="_blank"
+              rel="noopener"
+              className={buttonClass("secondary")}
+            >
+              <span className="hidden sm:inline">
+                Avaa Sannan puhelinnäkymä
+              </span>
               <span className="sm:hidden">Sanna</span>
               <span aria-hidden>↗</span>
             </a>
@@ -181,7 +260,10 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           <p className="text-muted">
             {longDate(date)}. Työssä {workingCount} siivoojaa.
           </p>
-          <h1 aria-live="polite" className="mt-1 text-2xl leading-tight font-semibold text-balance sm:text-3xl">
+          <h1
+            aria-live="polite"
+            className="mt-1 text-2xl leading-tight font-semibold text-balance sm:text-3xl"
+          >
             {headline}
           </h1>
           {todayCount > 0 && (
@@ -190,8 +272,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
               role="img"
               aria-label={`${doneCount} tehty, ${inProgress} käynnissä, ${upcoming} tulossa`}
             >
-              <span className="bg-primary" style={{ width: `${(doneCount / todayCount) * 100}%` }} />
-              <span className="bg-primary-soft" style={{ width: `${(inProgress / todayCount) * 100}%` }} />
+              <span
+                className="bg-primary"
+                style={{ width: `${(doneCount / todayCount) * 100}%` }}
+              />
+              <span
+                className="bg-primary-soft"
+                style={{ width: `${(inProgress / todayCount) * 100}%` }}
+              />
             </div>
           )}
         </div>
@@ -199,7 +287,10 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
 
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
         {error && (
-          <p role="alert" className="rounded-lg bg-signal-soft px-4 py-3 text-sm font-medium text-signal">
+          <p
+            role="alert"
+            className="rounded-lg bg-signal-soft px-4 py-3 text-sm font-medium text-signal"
+          >
             {error}
             {error.startsWith("Kirjaudu") && (
               <>
@@ -222,10 +313,15 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
               className="enter flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-signal bg-signal-soft px-4 py-3"
             >
               <p>
-                <b>{cleanerName(id)}</b> on ilmoittanut olevansa sairas. {openFor(id)}{" "}
-                {openFor(id) === 1 ? "keikka on" : "keikkaa on"} ilman tekijää.
+                <b>{cleanerName(id)}</b> on ilmoittanut olevansa sairas.{" "}
+                {openFor(id)} {openFor(id) === 1 ? "keikka on" : "keikkaa on"}{" "}
+                ilman tekijää.
               </p>
-              <button onClick={() => showPlan(id)} disabled={busy} className={buttonClass("dark")}>
+              <button
+                onClick={() => showPlan(id)}
+                disabled={busy}
+                className={buttonClass("dark")}
+              >
                 Näytä ehdotus sijaisista
               </button>
             </div>
@@ -235,7 +331,11 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
           <div className="min-w-0 space-y-6">
             <Card>
               <CardHeader
-                title="Päivän keikat"
+                title={
+                  isToday
+                    ? "Tämän päivän keikat"
+                    : `Keikat ${fmtDate(viewDate)}`
+                }
                 sub={
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
                     <span className="inline-flex items-center gap-1.5">
@@ -254,36 +354,80 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                       <span className="inline-block h-3 w-4 rounded-sm border border-line bg-bg" />
                       valmis
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-4 rounded-sm border border-dashed border-signal bg-surface" />
+                      siirtoehdotus
+                    </span>
                   </span>
                 }
               >
-                <div className="flex items-center gap-2">
-                  <label htmlFor="sick" className="hidden text-sm whitespace-nowrap text-muted sm:block">
-                    Merkitse sairaaksi
-                  </label>
-                  <select
-                    id="sick"
-                    value={selected}
-                    onChange={(e) => setSelected(e.target.value)}
-                    className="min-h-10 rounded-lg border border-line bg-surface px-2 text-sm"
-                  >
-                    {cleaners.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button onClick={() => showPlan(selected)} disabled={busy} className={buttonClass("secondary")}>
-                    Laske ehdotus
-                  </button>
-                </div>
+                {isToday && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="sick"
+                      className="hidden text-sm whitespace-nowrap text-muted sm:block"
+                    >
+                      Merkitse sairaaksi
+                    </label>
+                    <select
+                      id="sick"
+                      value={selected}
+                      onChange={(e) => setSelected(e.target.value)}
+                      className="min-h-10 rounded-lg border border-line bg-surface px-2 text-sm"
+                    >
+                      {cleaners.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => showPlan(selected)}
+                      disabled={busy}
+                      className={buttonClass("secondary")}
+                    >
+                      Laske ehdotus
+                    </button>
+                  </div>
+                )}
               </CardHeader>
+              <div
+                role="tablist"
+                aria-label="Päivä"
+                className="flex overflow-x-auto border-b border-line px-3"
+              >
+                {weekDays.map((d) => {
+                  const n = visits.filter(
+                    (v) => v.date === d && v.cleanerId,
+                  ).length;
+                  const active = d === viewDate;
+                  return (
+                    <button
+                      key={d}
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setViewDate(d)}
+                      className={`min-h-11 shrink-0 border-b-2 px-3 py-2 text-left text-sm ${
+                        active
+                          ? "border-primary font-semibold text-ink"
+                          : "border-transparent text-muted hover:text-ink"
+                      }`}
+                    >
+                      {d === date ? "Tänään" : fmtDate(d)}
+                      <span className="block text-xs font-normal text-muted">
+                        {n} keikkaa
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
               <Timeline
-                date={date}
+                date={viewDate}
                 cleaners={cleaners}
                 customers={customerById}
                 visits={visits}
-                absentIds={absentIds}
+                absentIds={isToday ? absentIds : []}
+                isToday={isToday}
                 cleanerName={cleanerName}
               />
             </Card>
@@ -297,7 +441,10 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                   {waiting.map((v) => {
                     const c = customerById.get(v.customerId)!;
                     return (
-                      <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                      <li
+                        key={v.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
+                      >
                         <span>
                           <b>{c.name}</b>, {c.district}
                         </span>
@@ -321,13 +468,23 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                 <ol className="mt-3 space-y-4 text-sm">
                   <li>
                     <p className="font-medium">1. Normaali päivä</p>
-                    <p className="text-muted">Aloita ja kuittaa keikkoja Sannan puhelimessa. Taulu päivittyy heti.</p>
-                    <a href="/siivooja" target="_blank" rel="noopener" className={`${buttonClass("secondary")} mt-2`}>
+                    <p className="text-muted">
+                      Aloita ja kuittaa keikkoja Sannan puhelimessa. Taulu
+                      päivittyy heti.
+                    </p>
+                    <a
+                      href="/siivooja"
+                      target="_blank"
+                      rel="noopener"
+                      className={`${buttonClass("secondary")} mt-2`}
+                    >
                       Avaa Sannan puhelinnäkymä ↗
                     </a>
                   </li>
                   <li>
-                    <p className="font-medium">2. Poikkeus: siivooja sairastuu</p>
+                    <p className="font-medium">
+                      2. Poikkeus: siivooja sairastuu
+                    </p>
                     <p className="text-muted">
                       {scenarioDone
                         ? `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit ovat alla.`
@@ -336,14 +493,24 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                           : `Klo ${fmtTime(DEMO_CLOCK_MIN)} ${scenarioName} ilmoittaa tekstiviestillä olevansa sairas. Ilmoitus tulee rajapinnan kautta (POST /api/absences). Sijaiset lasketaan tilanteesta klo ${fmtTime(DEMO_CLOCK_MIN)}, joten ketään ei lähetetä ennen sitä.`}
                     </p>
                     {!scenarioReported && (
-                      <button onClick={() => receiveSms(SCENARIO_CLEANER)} disabled={busy} className={`${buttonClass("primary")} mt-2`}>
-                        {busy ? "Lasketaan…" : "Simuloi Liisan sairastumisilmoitus"}
+                      <button
+                        onClick={() => receiveSms(SCENARIO_CLEANER)}
+                        disabled={busy}
+                        className={`${buttonClass("primary")} mt-2`}
+                      >
+                        {busy
+                          ? "Lasketaan…"
+                          : "Simuloi Liisan sairastumisilmoitus"}
                       </button>
                     )}
                   </li>
                   <li>
                     <p className="font-medium">3. Alusta</p>
-                    <button onClick={reset} disabled={busy} className={`${buttonClass("secondary")} mt-2`}>
+                    <button
+                      onClick={reset}
+                      disabled={busy}
+                      className={`${buttonClass("secondary")} mt-2`}
+                    >
                       Nollaa demo
                     </button>
                   </li>
@@ -365,9 +532,14 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                 <h2 id="outbox-title" className="text-base font-semibold">
                   Lähtevät viestit
                 </h2>
-                <p className="text-sm text-muted">Demossa viestejä ei lähetetä. Näin ne näkyisivät vastaanottajalle.</p>
+                <p className="text-sm text-muted">
+                  Demossa viestejä ei lähetetä. Näin ne näkyisivät
+                  vastaanottajalle.
+                </p>
                 {outbox.length === 0 ? (
-                  <p className="mt-6 text-sm text-muted">Ei viestejä vielä. Ne syntyvät, kun hyväksyt ehdotuksen.</p>
+                  <p className="mt-6 text-sm text-muted">
+                    Ei viestejä vielä. Ne syntyvät, kun hyväksyt ehdotuksen.
+                  </p>
                 ) : (
                   <ul className="mt-4 max-h-[70vh] space-y-4 overflow-y-auto pr-1">
                     {outbox.map((m) => {
@@ -378,7 +550,10 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                           <div className="mb-1 flex items-center gap-1.5 text-xs text-muted">
                             <Icon />
                             <span>
-                              {label}: <span className="font-medium text-ink">{m.recipient}</span>
+                              {label}:{" "}
+                              <span className="font-medium text-ink">
+                                {m.recipient}
+                              </span>
                             </span>
                           </div>
                           <p
