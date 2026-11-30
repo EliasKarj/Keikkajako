@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCandidate, planAbsence, replanVisit } from "./planner";
+import { allergyConflict, evaluateCandidate, planAbsence, replanVisit } from "./planner";
 import { haversineKm } from "./geo";
 import { DEFAULT_CONFIG, type Cleaner, type Customer, type Visit } from "./types";
 
@@ -421,5 +421,17 @@ describe("waiting times and early visits (feedback)", () => {
     expect(fill.lines.some((l) => l.label.startsWith("Täyttää tyhjän välin"))).toBe(true);
     expect(waits.lines.some((l) => l.label.startsWith("Odotusta"))).toBe(true);
     expect(fill.totalCost).toBeLessThan(waits.totalCost);
+  });
+});
+
+describe("allergyConflict: one rule shared by the planner and manual moves", () => {
+  const c = (o: Partial<Customer>) => cust("X", KALLIO, o);
+  it("refuses an allergic home straight after a pet home, and a pet home straight before one", () => {
+    expect(allergyConflict(c({ petAllergy: true }), c({ hasPets: true }), null)).toMatch(/lemmikkitaloudesta/);
+    expect(allergyConflict(c({ hasPets: true }), null, c({ petAllergy: true }))).toMatch(/allergikkokoti/);
+  });
+  it("allows everything else", () => {
+    expect(allergyConflict(c({ petAllergy: true }), null, c({ hasPets: true }))).toBeNull();
+    expect(allergyConflict(c({}), c({ hasPets: true }), c({ petAllergy: true }))).toBeNull();
   });
 });

@@ -62,6 +62,16 @@ const absentOn = (input: PlannerInput, date: string) =>
   ]);
 
 /**
+ * Hard rule: an allergic household must not get a cleaner arriving straight from a pet home.
+ * Shared by the planner and manual moves, so both always apply the same rule.
+ */
+export function allergyConflict(customer: Customer, prev: Customer | null, next: Customer | null): string | null {
+  if (customer.petAllergy && prev?.hasPets) return `Tulisi suoraan lemmikkitaloudesta (${prev.name}) allergikon kotiin`;
+  if (customer.hasPets && next?.petAllergy) return `Seuraava kohde (${next.name}) on allergikkokoti`;
+  return null;
+}
+
+/**
  * Can `cleaner` take `visit` given their existing `schedule` that day?
  * Returns a scored candidate, or a rejection with a human-readable reason.
  */
@@ -85,13 +95,8 @@ export function evaluateCandidate(
   const prevCustomer = prev ? customers.get(prev.customerId)! : null;
   const nextCustomer = next ? customers.get(next.customerId)! : null;
 
-  // Hard rule: an allergic household must not get a cleaner arriving straight from a pet home.
-  if (customer.petAllergy && prevCustomer?.hasPets) {
-    return reject(`Tulisi suoraan lemmikkitaloudesta (${prevCustomer.name}) allergikon kotiin`);
-  }
-  if (customer.hasPets && nextCustomer?.petAllergy) {
-    return reject(`Seuraava kohde (${nextCustomer.name}) on allergikkokoti`);
-  }
+  const allergy = allergyConflict(customer, prevCustomer, nextCustomer);
+  if (allergy) return reject(allergy);
 
   const prevLoc: GeoPoint = prevCustomer ?? cleaner.home;
   const nextLoc: GeoPoint = nextCustomer ?? cleaner.home;

@@ -27,6 +27,11 @@ Kirjautumissivun "Demotunnukset"-napit kirjaavat suoraan sisään. Roolit voi av
    0 käynnissä, 17 tulossa.") ja edistymispalkki päivittyvät.
 
 Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).
+**Käsin siirto:** vedä keikka taulussa toisen siivoojan riville tai toiseen aikaan, tai klikkaa sitä. Ennen
+tallennusta aukeaa vahvistus, jossa näkyvät tarkistukset ja lähtevät viestit. Päällekkäisyys, sairas tai vapaalla
+oleva siivooja ja allergiasääntö estävät siirron. Ajoajan riittämättömyys ja työvuoron ylitys ovat varoituksia, jotka
+työnjohtaja voi ohittaa.
+
 Taulun alla **Viikon tilanne** näyttää kaksi kaaviota: varatut tunnit päivittäin suhteessa käytettävissä olevaan
 työaikaan sekä sairastumiset viikoittain. Kuormitus lasketaan oikeista keikoista, joten se muuttuu, kun keikkoja
 siirretään tai perutaan. Sairastumisten aiemmat viikot ovat esimerkkidataa, kuluva viikko tulee oikeista
@@ -103,7 +108,8 @@ Selain (Next.js 16, React 19)
   ├─ lukee dataa suoraan ──────────────► Supabase Postgres (RLS: rooli rajaa näkyvät rivit)
   └─ muutokset API-reittien kautta ──► Next.js route handlers ─(service role)─┘
                                           └─ src/lib/planner (puhdas TypeScript)
-Supabase Realtime ──► siivoojan puhelinnäkymä päivittyy, kun keikka muuttuu
+Supabase Realtime ──► siivoojan puhelin ja työnjohdon taulu päivittyvät, kun keikka muuttuu tai
+                      sairastuminen tulee (myös webhookin kautta)
 ```
 
 - **Kirjoitus vain palvelimella, yhdessä transaktiossa.** Hyväksyntä laskee suunnitelman uudelleen tietokannan
@@ -144,11 +150,12 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 | `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen, vertaa nähtyyn ehdotukseen ja tallentaa |
 | `POST /api/visits/progress` | siivooja (oma keikka) | aloittaa tai kuittaa keikan valmiiksi |
 | `POST /api/visits/respond` | sijainen (oma keikka) tai työnjohtaja | kirjaa sijaisen tai asiakkaan vastauksen, laskee uuden vaihtoehdon kieltäytyessä |
+| `POST /api/visits/move` | työnjohtaja | siirtää keikan toiselle siivoojalle tai ajalle saman päivän sisällä, tarkistaa säännöt uudelleen |
 | `POST /api/demo/reset` | työnjohtaja | luo demodatan uudelleen |
 
 ## Testaus
 
-- **67 testiä** (`npm test`, Vitest):
+- **89 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
@@ -162,6 +169,9 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
   - **vastausten käsittely päästä päähän:** oikeat palvelinfunktiot (`repo.ts`) ajetaan oikeaa SQL:ää vastaan
     (PGlite). Testit kattavat suostumuksen ja kieltäytymisen, asiakkaan hyväksynnän ja hylkäyksen, sen ettei toinen
     voi vastata sijaisen puolesta, ja sen että kaksinkertainen vastaus hylätään.
+  - **käsin siirto:** estävät säännöt (päällekkäisyys, sairaana, ei työvuorossa, allergia, mennyt aika, valmis
+    keikka), varoitukset (ajoaika, työvuoron ulkopuolelle) ja viestit. Päästä päähän: estetty siirto ei kirjoita
+    mitään, ja jos keikka siirtyi raahauksen aikana, siirto hylätään.
 - **Mutaatiotestit:** kun testit menivät heti läpi, tärkeimmät kohdat rikottiin tarkoituksella ("vaikein ensin"
   -järjestys, vanhentuneen hyväksynnän tarkistus, siivoojan RLS-rajaus). Vartioiva testi kaatui joka kerta.
 - **Koodikatselmointi:** erillinen katselmoija kävi koko koodin läpi ilman kehityskeskustelun kontekstia.
@@ -195,6 +205,7 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
   (K/E) automaattinen vastaanotto puuttuu; se olisi sama rajapinta kuin sairastumisilmoituksessa.
 - E2E-testi (Playwright) puuttuu. Selainpolku on testattu käsin.
 - Muutoksen perumista käyttöliittymästä ei ole, vaikka alkuperäiset tiedot tallennetaan.
+- Käsin siirto toimii saman päivän sisällä. Toiselle päivälle siirretään asiakkaan kanssa sovitusti.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
 
 ## Käynnistysohje

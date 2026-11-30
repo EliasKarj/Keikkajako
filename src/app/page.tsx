@@ -35,6 +35,10 @@ async function SupervisorPageContent() {
     db.from("absences").select("cleaner_id").eq("date", date),
   ]);
 
+  // A failed query must not look like an empty day: show the error page instead
+  const failed = [cleaners, customers, visits, outbox, absences].find((r) => r.error);
+  if (failed?.error) throw new Error(`Tietojen haku epäonnistui: ${failed.error.message}`);
+
   return (
     <Dashboard
       date={date}

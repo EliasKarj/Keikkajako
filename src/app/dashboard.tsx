@@ -3,11 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { DEMO_CLOCK_MIN } from "@/lib/demo/generate";
 import { addDays, fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
 import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
 import DemoDock from "./demo-dock";
+import MoveDialog, { type MoveDraft } from "./move-dialog";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
 import WeekCharts from "./week-charts";
@@ -68,20 +70,28 @@ export default function Dashboard({
   const [selected, setSelected] = useState(SCENARIO_CLEANER);
   const [viewDate, setViewDate] = useState(date);
   const [notice, setNotice] = useState<string | null>(null);
+  const [move, setMove] = useState<MoveDraft | null>(null);
 
   // Normal workflow: cleaners start and complete visits on their phones; refresh the board live
   useEffect(() => {
     const db = createClient("supervisor");
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => router.refresh(), 300);
+    };
     const channel = db
       .channel("board")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "visits" },
-        () => {
-          clearTimeout(timer);
-          timer = setTimeout(() => router.refresh(), 300);
-        },
+        refresh,
+      )
+      // A sick call from outside (webhook) only adds an absence row, no visit changes
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "absences" },
+        refresh,
       )
       .subscribe();
     return () => {
@@ -120,7 +130,9 @@ export default function Dashboard({
   const pendingAbsent = absentIds.filter((id) => openFor(id) > 0);
   // Everything that waits for someone's answer: substitutes asked, and new times offered to customers
   const awaitingConsent = visits.filter((v) => v.pendingConsent);
-  const awaitingCustomer = visits.filter((v) => v.status === "needs_reschedule");
+  const awaitingCustomer = visits.filter(
+    (v) => v.status === "needs_reschedule",
+  );
   const awaitingCount = awaitingConsent.length + awaitingCustomer.length;
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
@@ -203,8 +215,13 @@ export default function Dashboard({
     answer: boolean | "retry" | "cancel",
   ) {
     const body =
-      typeof answer === "boolean" ? { visitId, kind, accept: answer } : { visitId, kind, action: answer };
-    const json = await call("/api/visits/respond", { method: "POST", body: JSON.stringify(body) });
+      typeof answer === "boolean"
+        ? { visitId, kind, accept: answer }
+        : { visitId, kind, action: answer };
+    const json = await call("/api/visits/respond", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     if (!json) return;
     const who = json.cleanerId ? cleanerName(json.cleanerId) : null;
     setNotice(
@@ -214,11 +231,43 @@ export default function Dashboard({
         rescheduled: `Muita sijaisia ei ole. Asiakkaalle ehdotettiin uutta aikaa${who ? ` (${who})` : ""}.`,
         booked: "Siirto vahvistettu. Siivoojalle lähti viesti.",
         new_proposal: "Asiakkaalle ehdotettiin seuraavaa vapaata aikaa.",
-        no_slot: "Vapaata aikaa ei löytynyt viikon sisällä. Sovi aika asiakkaan kanssa.",
+        no_slot:
+          "Vapaata aikaa ei löytynyt viikon sisällä. Sovi aika asiakkaan kanssa.",
         cancelled: "Keikka peruttu. Asiakkaalle lähti vahvistus.",
       }[json.result as string] ?? null,
     );
     router.refresh();
+  }
+
+  /** Manual move, after the supervisor confirmed it in the dialog. Returns an error to show there. */
+  async function saveMove(
+    toCleanerId: string,
+    toStartMin: number,
+  ): Promise<string | null> {
+    if (!move) return null;
+    const res = await fetch("/api/visits/move", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        visitId: move.visit.id,
+        toCleanerId,
+        toStartMin,
+        fromCleanerId: move.visit.cleanerId,
+        fromStartMin: move.visit.startMin,
+      }),
+    }).catch(() => null);
+    if (!res) return "Yhteys palvelimeen katkesi. Yritä uudelleen.";
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 409) router.refresh();
+    if (!res.ok) return json.error ?? "Siirto epäonnistui";
+    const n = json.messages?.length ?? 0;
+    setNotice(
+      `Keikka siirretty: ${cleanerName(toCleanerId)} klo ${fmtTime(toStartMin)}.` +
+        (n ? ` ${n} ${n === 1 ? "viesti lähti" : "viestiä lähti"}.` : ""),
+    );
+    setMove(null);
+    router.refresh();
+    return null;
   }
 
   async function reset() {
@@ -462,22 +511,42 @@ export default function Dashboard({
                 absentIds={isToday ? absentIds : []}
                 isToday={isToday}
                 cleanerName={cleanerName}
+                canMove={(v) => v.status === "scheduled" && !v.pendingConsent}
+                onMove={(visit, cleanerId, startMin) =>
+                  setMove({ visit, cleanerId, startMin })
+                }
               />
+              <p className="border-t border-line px-5 py-3 text-xs text-muted">
+                Siirrä keikkaa vetämällä se toisen siivoojan riville tai toiseen
+                aikaan. Voit myös klikata keikkaa. Siirto vahvistetaan aina
+                ennen tallennusta.
+              </p>
             </Card>
 
-            <WeekCharts date={date} weekDays={weekDays} visits={visits} cleaners={cleaners} absentIds={absentIds} />
-
+            <WeekCharts
+              date={date}
+              weekDays={weekDays}
+              visits={visits}
+              cleaners={cleaners}
+              absentIds={absentIds}
+            />
           </div>
 
           <div className="space-y-6 xl:sticky xl:top-22">
             {notice && !plan && (
-              <p role="status" className="pulse-once rounded-lg bg-primary-soft px-4 py-3 text-sm font-medium text-primary">
+              <p
+                role="status"
+                className="pulse-once rounded-lg bg-primary-soft px-4 py-3 text-sm font-medium text-primary"
+              >
                 {notice}
               </p>
             )}
             {!plan && awaitingConsent.length + awaitingCustomer.length > 0 && (
               <Card className="border-t-4 border-t-signal">
-                <CardHeader title={`Odottaa vastausta (${awaitingCount})`} sub="Kirjaa vastaus, kun se tulee. Kieltäytymisestä lasketaan heti uusi vaihtoehto." />
+                <CardHeader
+                  title={`Odottaa vastausta (${awaitingCount})`}
+                  sub="Kirjaa vastaus, kun se tulee. Kieltäytymisestä lasketaan heti uusi vaihtoehto."
+                />
                 <ul className="divide-y divide-line">
                   {awaitingConsent.map((v) => {
                     const c = customerById.get(v.customerId)!;
@@ -489,13 +558,22 @@ export default function Dashboard({
                           <b>{first}</b>: pystyykö ottamaan sijaiskeikan?
                         </p>
                         <p className="text-muted">
-                          {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {c.name}, {c.district}
+                          {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {c.name},{" "}
+                          {c.district}
                         </p>
                         <div className="flex flex-wrap gap-2">
-                          <button onClick={() => respond(v.id, "consent", true)} disabled={busy} className={buttonClass("primary")}>
+                          <button
+                            onClick={() => respond(v.id, "consent", true)}
+                            disabled={busy}
+                            className={buttonClass("primary")}
+                          >
                             {first} hyväksyi
                           </button>
-                          <button onClick={() => respond(v.id, "consent", false)} disabled={busy} className={buttonClass("secondary")}>
+                          <button
+                            onClick={() => respond(v.id, "consent", false)}
+                            disabled={busy}
+                            className={buttonClass("secondary")}
+                          >
                             {first} ei pysty
                           </button>
                         </div>
@@ -516,20 +594,38 @@ export default function Dashboard({
                         </p>
                         {!v.cleanerId && (
                           <div className="flex flex-wrap gap-2">
-                            <button onClick={() => respond(v.id, "customer", "retry")} disabled={busy} className={buttonClass("primary")}>
+                            <button
+                              onClick={() => respond(v.id, "customer", "retry")}
+                              disabled={busy}
+                              className={buttonClass("primary")}
+                            >
                               Etsi aika uudelleen
                             </button>
-                            <button onClick={() => respond(v.id, "customer", "cancel")} disabled={busy} className={buttonClass("secondary")}>
+                            <button
+                              onClick={() =>
+                                respond(v.id, "customer", "cancel")
+                              }
+                              disabled={busy}
+                              className={buttonClass("secondary")}
+                            >
                               Peru keikka
                             </button>
                           </div>
                         )}
                         {v.cleanerId && (
                           <div className="flex flex-wrap gap-2">
-                            <button onClick={() => respond(v.id, "customer", true)} disabled={busy} className={buttonClass("primary")}>
+                            <button
+                              onClick={() => respond(v.id, "customer", true)}
+                              disabled={busy}
+                              className={buttonClass("primary")}
+                            >
                               Asiakas hyväksyi
                             </button>
-                            <button onClick={() => respond(v.id, "customer", false)} disabled={busy} className={buttonClass("secondary")}>
+                            <button
+                              onClick={() => respond(v.id, "customer", false)}
+                              disabled={busy}
+                              className={buttonClass("secondary")}
+                            >
                               Ei sovi, ehdota uusi aika
                             </button>
                           </div>
@@ -561,7 +657,8 @@ export default function Dashboard({
                 </p>
                 {outbox.length === 0 ? (
                   <p className="mt-6 text-sm text-muted">
-                    Ei viestejä vielä. Ne syntyvät, kun hyväksyt ehdotuksen.
+                    Ei viestejä vielä. Ne syntyvät, kun hyväksyt ehdotuksen tai
+                    siirrät keikan.
                   </p>
                 ) : (
                   <ul className="mt-4 max-h-[70vh] space-y-4 overflow-y-auto pr-1">
@@ -597,6 +694,19 @@ export default function Dashboard({
         </div>
       </main>
 
+      {move && (
+        <MoveDialog
+          key={`${move.visit.id}-${move.cleanerId}-${move.startMin}`}
+          draft={move}
+          cleaners={cleaners}
+          customers={customers}
+          visits={visits}
+          absences={absentIds.map((cleanerId) => ({ cleanerId, date }))}
+          nowMin={move.visit.date === date ? DEMO_CLOCK_MIN : undefined}
+          onCancel={() => setMove(null)}
+          onConfirm={saveMove}
+        />
+      )}
       <DemoDock
         scenarioName={scenarioName}
         scenarioReported={scenarioReported}

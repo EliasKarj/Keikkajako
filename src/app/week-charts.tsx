@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { fmtDate, isoWeekday } from "@/lib/planner/time";
+import { addDays, fmtDate, isoWeek, isoWeekday } from "@/lib/planner/time";
 import type { Cleaner } from "@/lib/planner/types";
 import type { VisitView } from "@/lib/view";
 import { Card, CardHeader } from "./ui";
@@ -23,14 +23,6 @@ const INK_MUTED = "#55625d";
 
 /** Example history for the sick-call chart: previous seven weeks, oldest first. */
 const EXAMPLE_SICK_CALLS = [2, 3, 1, 4, 2, 3, 2];
-
-function isoWeek(date: string) {
-  const d = new Date(`${date}T12:00:00Z`);
-  const day = isoWeekday(date);
-  d.setUTCDate(d.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-}
 
 const niceMax = (v: number, step: number) =>
   Math.max(step, Math.ceil(v / step) * step);
@@ -229,11 +221,15 @@ export default function WeekCharts({
   // Sick calls: example history + this week live
   const week = isoWeek(date);
   const sick: Datum[] = [
-    ...EXAMPLE_SICK_CALLS.map((n, i) => ({
-      label: `vk ${week - EXAMPLE_SICK_CALLS.length + i}`,
-      value: n,
-      tooltip: `Viikko ${week - EXAMPLE_SICK_CALLS.length + i}: ${n} sairastumista (esimerkkidataa)`,
-    })),
+    ...EXAMPLE_SICK_CALLS.map((n, i) => {
+      // Counted from the date, not by subtracting week numbers, so January does not go to "vk -3"
+      const w = isoWeek(addDays(date, -7 * (EXAMPLE_SICK_CALLS.length - i)));
+      return {
+        label: `vk ${w}`,
+        value: n,
+        tooltip: `Viikko ${w}: ${n} sairastumista (esimerkkidataa)`,
+      };
+    }),
     {
       label: `vk ${week}`,
       value: absentIds.length,

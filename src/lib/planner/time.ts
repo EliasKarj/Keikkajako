@@ -29,3 +29,12 @@ export function fmtDate(date: string): string {
   const [, m, d] = date.split("-").map(Number);
   return `${names[isoWeekday(date)]} ${d}.${m}.`;
 }
+
+/** ISO week number (weeks start on Monday; week 1 contains the year's first Thursday). */
+export function isoWeek(date: string): number {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4 - isoWeekday(date)); // Thursday of the same week decides the year
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const dayOfYear = Math.floor((d.getTime() - yearStart) / 86400000); // d is at 12.00: floor, not round
+  return Math.floor(dayOfYear / 7) + 1;
+}

@@ -105,7 +105,7 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
       const res = await fetch("/api/visits/respond", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ visitId, kind: "consent", accept }),
+        body: JSON.stringify({ visitId, kind: "consent", accept, as: "cleaner" }),
       });
       if (!res.ok) setActionError((await res.json()).error ?? "Virhe");
       await load();
