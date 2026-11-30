@@ -27,6 +27,8 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * - If the door must be confirmed, the customer is contacted by SMS anyway, because the visit
  *   cannot happen without an answer (Kotova's terms).
  * - The substitute always gets an internal message with what they need to know at the door.
+ * - If the visit extends the substitute's planned day, the message is a question (K/E) and the
+ *   customer is not told yet: telling them before the cleaner agrees could be a broken promise.
  */
 export function buildMessages(
   plan: Plan,
@@ -48,7 +50,10 @@ export function buildMessages(
     const who = isRegular ? "Vakiosiivoojasi" : "Siivoojasi";
     const day = fmtDate(visit.date);
 
-    if (a.chosen.needsDoorConfirmation) {
+    // If the substitute's consent is needed, ask them first; the customer is told once they agree
+    if (a.chosen.needsCleanerConsent) {
+      // no customer message yet
+    } else if (a.chosen.needsDoorConfirmation) {
       out.push({
         visitId: visit.id,
         channel: "sms",
@@ -75,14 +80,17 @@ export function buildMessages(
       customer.petAllergy ? "allergikkokoti" : null,
       customer.hasPets ? "lemmikkejä" : null,
     ].filter(Boolean);
+    const details =
+      `${fmtDate(visit.date)} klo ${time}: ${customer.name}, ${customer.district}, ` +
+      `${visit.durationMin} min. ${capitalize(notes.join(", "))}.`;
     out.push({
       visitId: visit.id,
       channel: "internal",
       recipient: substitute.name,
-      body:
-        `Uusi keikka ${fmtDate(visit.date)} klo ${time}: ${customer.name}, ${customer.district}, ` +
-        `${visit.durationMin} min. ${capitalize(notes.join(", "))}.` +
-        (a.chosen.needsDoorConfirmation ? " Odota asiakkaan vahvistusta oven avauksesta." : ""),
+      body: a.chosen.needsCleanerConsent
+        ? `Pystytkö ottamaan sijaiskeikan ${details} Päiväsi pitenisi ` +
+          `${(a.chosen.dayExtensionMin / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h. Vastaa K tai E.`
+        : `Uusi keikka ${details}` + (a.chosen.needsDoorConfirmation ? " Odota asiakkaan vahvistusta oven avauksesta." : ""),
     });
   }
 

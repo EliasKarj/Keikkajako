@@ -112,6 +112,13 @@ function mulberry32(seed: number) {
   };
 }
 
+/**
+ * The demo's clock: the sick call arrives at 6.45. The planner uses it as "now", so nobody is sent
+ * before it. A fixed clock keeps the scenario the same whenever the demo is opened; a real system
+ * would pass the current time.
+ */
+export const DEMO_CLOCK_MIN = 6 * 60 + 45;
+
 /** Today if it is a weekday, otherwise the next Monday. */
 export function pickDemoDate(today: string): string {
   let d = today;

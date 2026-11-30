@@ -74,6 +74,12 @@ export interface PlannerConfig {
   delayPenaltyEurPerMin: number;
   familiarityBonusEur: number;
   regularCleanerBonusEur: number;
+  /**
+   * A cleaner's day consists of their agreed visits. Extending it (starting earlier or finishing
+   * later than planned) needs their consent, and costs this much per extra hour in the score, so
+   * cleaners already working at that time are preferred.
+   */
+  dayExtensionEurPerHour: number;
 }
 
 export const DEFAULT_CONFIG: PlannerConfig = {
@@ -87,6 +93,7 @@ export const DEFAULT_CONFIG: PlannerConfig = {
   delayPenaltyEurPerMin: 0.15,
   familiarityBonusEur: 6,
   regularCleanerBonusEur: 10,
+  dayExtensionEurPerHour: 6,
 };
 
 export interface ScoreLine {
@@ -102,6 +109,9 @@ export interface Candidate {
   extraKm: number;
   extraTravelMin: number;
   needsDoorConfirmation: boolean;
+  /** The visit falls outside the cleaner's planned day: ask before confirming */
+  needsCleanerConsent: boolean;
+  dayExtensionMin: number;
   totalCost: number;
   lines: ScoreLine[];
 }
@@ -134,6 +144,7 @@ export interface PlanSummary {
   extraTravelMin: number;
   extraCostEur: number;
   doorConfirmations: number;
+  cleanerConsents: number;
   reschedules: number;
 }
 

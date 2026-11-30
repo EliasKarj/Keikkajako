@@ -1,5 +1,6 @@
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer, Plan, Visit } from "@/lib/planner/types";
+import { DEMO_CLOCK_MIN } from "@/lib/demo/generate";
 import { eur, fmtNumber } from "@/lib/view";
 import { Avatar, Card, CardHeader, buttonClass } from "./ui";
 
@@ -13,10 +14,12 @@ interface Props {
   busy: boolean;
 }
 
+const fmtHours = (min: number) => `${(min / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h`;
+
 export default function PlanPanel({ plan, visits, customers, cleanerName, onAccept, onCancel, busy }: Props) {
   const s = plan.summary;
   const absent = cleanerName(plan.absentCleanerId);
-  const contacts = s.doorConfirmations + s.reschedules;
+  const contacts = s.doorConfirmations + s.cleanerConsents + s.reschedules;
   const moved = plan.reschedules.filter((r) => r.proposal);
   const unresolved = plan.reschedules.length - moved.length;
   const movedValue = moved.reduce((sum, r) => sum + (visits.get(r.visitId)?.price ?? 0), 0);
@@ -37,7 +40,7 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
 
   return (
     <Card className="enter overflow-hidden border-t-4 border-t-primary">
-      <CardHeader title="Ehdotus sijaisista" sub={`${absent} on sairas, ${s.affectedVisits} keikkaa`} />
+      <CardHeader title="Ehdotus sijaisista" sub={`${absent} on sairas, ${s.affectedVisits} keikkaa. Tilanne klo ${fmtTime(DEMO_CLOCK_MIN)}.`} />
 
       {/* Order follows what the supervisor has to do at 6.45: first who to contact, then the
           state of the visits. Euros are context, not the headline (they do not change the choice). */}
@@ -49,6 +52,7 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
           </div>
           {contacts > 0 && (
             <ul className="mt-1 text-sm">
+              {s.cleanerConsents > 0 && <li>{s.cleanerConsents} × kysy sijaiselta, pystyykö hän tulemaan</li>}
               {s.doorConfirmations > 0 && <li>{s.doorConfirmations} × oven avauksen varmistus</li>}
               {s.reschedules > 0 && <li>{s.reschedules} × uuden ajan sopiminen asiakkaan kanssa</li>}
             </ul>
@@ -93,6 +97,12 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
                 </div>
                 <span className="text-sm font-semibold">{eur(a.chosen.totalCost)}</span>
               </div>
+              {a.chosen.needsCleanerConsent && (
+                <p className="mt-3 rounded-md bg-signal-soft px-3 py-2 text-sm font-medium text-signal">
+                  Keikka on sijaisen sovitun päivän ulkopuolella ({fmtHours(a.chosen.dayExtensionMin)} lisää). Hänelle lähtee
+                  kysymys, ja asiakkaalle kerrotaan vasta, kun hän on vahvistanut.
+                </p>
+              )}
               {door && (
                 <p className="mt-3 rounded-md bg-signal-soft px-3 py-2 text-sm font-medium text-signal">
                   Asiakas avaa oven itse ja siivooja on yli 30 min myöhässä: varmista oven avaus.
@@ -106,7 +116,9 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
                 <ul className="mt-2 space-y-1">
                   {a.chosen.lines.map((l) => (
                     <li key={l.label} className="flex justify-between gap-4">
-                      <span className="text-muted">{l.label.replace(" → varmista oven avaus asiakkaalta", "")}</span>
+                      <span className="text-muted">
+                        {l.label.replace(" → varmista oven avaus asiakkaalta", "").replace(" → kysy siivoojalta", "")}
+                      </span>
                       <span className="shrink-0">
                         {l.eur > 0 ? "+" : ""}
                         {eur(l.eur)}

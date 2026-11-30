@@ -24,6 +24,11 @@ export interface PlannerInput {
   /** All known visits: the absence day plus following days (used for rescheduling). */
   visits: Visit[];
   history: VisitHistory;
+  /**
+   * Current time on the absence day, minutes from midnight. Nobody can leave before it, so visits
+   * that can no longer be reached are proposed for another day. Omit to ignore the clock.
+   */
+  nowMin?: number;
   /** All recorded absences. A cleaner absent on a day is never a candidate on that day. */
   absences?: { cleanerId: string; date: string }[];
   config?: PlannerConfig;
@@ -65,7 +70,7 @@ export function evaluateCandidate(
   cleaner: Cleaner,
   schedule: Visit[],
   ctx: Ctx,
-  opts: { allowDelay: boolean } = { allowDelay: true },
+  opts: { allowDelay: boolean; nowMin?: number } = { allowDelay: true },
 ): Candidate | Rejection {
   const { cfg, customers } = ctx;
   const customer = customers.get(visit.customerId)!;
@@ -91,8 +96,10 @@ export function evaluateCandidate(
   const prevLoc: GeoPoint = prevCustomer ?? cleaner.home;
   const nextLoc: GeoPoint = nextCustomer ?? cleaner.home;
   const prevEnd = prev ? prev.startMin + prev.durationMin : cleaner.shiftStartMin;
+  // Nobody can leave before the current time
+  const departure = Math.max(prevEnd, opts.nowMin ?? 0);
 
-  const arrival = prevEnd + travelMin(prevLoc, customer, cfg);
+  const arrival = departure + travelMin(prevLoc, customer, cfg);
   const newStartMin = Math.max(visit.startMin, arrival);
   const delayMin = newStartMin - visit.startMin;
 
@@ -139,6 +146,23 @@ export function evaluateCandidate(
     });
   }
 
+  // The cleaner's planned day is from their first to their last agreed visit. Going outside it
+  // needs their consent. With nothing booked, the whole visit is outside the planned day.
+  const newEnd = newStartMin + visit.durationMin;
+  const dayStart = schedule.length ? schedule[0].startMin : null;
+  const dayEnd = schedule.length ? Math.max(...schedule.map((v) => v.startMin + v.durationMin)) : null;
+  const dayExtensionMin =
+    dayStart === null || dayEnd === null
+      ? visit.durationMin
+      : Math.max(0, dayStart - newStartMin) + Math.max(0, newEnd - dayEnd);
+  const needsCleanerConsent = dayExtensionMin > 0;
+  if (needsCleanerConsent) {
+    lines.push({
+      label: `Päivä pitenee ${(dayExtensionMin / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h → kysy siivoojalta`,
+      eur: (dayExtensionMin / 60) * cfg.dayExtensionEurPerHour,
+    });
+  }
+
   const previousVisits = ctx.history[`${cleaner.id}:${customer.id}`] ?? 0;
   if (previousVisits > 0) {
     lines.push({
@@ -158,6 +182,8 @@ export function evaluateCandidate(
     extraKm: round2(extraKm),
     extraTravelMin,
     needsDoorConfirmation,
+    needsCleanerConsent,
+    dayExtensionMin,
     totalCost: round2(roundedLines.reduce((s, l) => s + l.eur, 0)),
     lines: roundedLines,
   };
@@ -170,7 +196,7 @@ function rankCandidates(
   cleaners: Cleaner[],
   schedules: Map<string, Visit[]>,
   ctx: Ctx,
-  opts?: { allowDelay: boolean },
+  opts?: { allowDelay: boolean; nowMin?: number },
 ) {
   const results = cleaners.map((c) =>
     evaluateCandidate(visit, c, schedules.get(c.id) ?? [], ctx, opts),
@@ -258,7 +284,10 @@ export function planAbsence(input: PlannerInput): Plan {
   let remaining = [...affected];
 
   while (remaining.length > 0) {
-    const ranked = remaining.map((v) => ({ v, ...rankCandidates(v, available, schedules, ctx) }));
+    const ranked = remaining.map((v) => ({
+      v,
+      ...rankCandidates(v, available, schedules, ctx, { allowDelay: true, nowMin: input.nowMin }),
+    }));
     ranked.sort(
       (a, b) => a.candidates.length - b.candidates.length || a.v.startMin - b.v.startMin,
     );
@@ -302,6 +331,7 @@ export function planAbsence(input: PlannerInput): Plan {
       // The first two score lines are the real costs (mileage, travel time)
       extraCostEur: sum(assignments.map((a) => a.chosen.lines[0].eur + a.chosen.lines[1].eur)),
       doorConfirmations: assignments.filter((a) => a.chosen.needsDoorConfirmation).length,
+      cleanerConsents: assignments.filter((a) => a.chosen.needsCleanerConsent).length,
       reschedules: reschedules.length,
     },
   };

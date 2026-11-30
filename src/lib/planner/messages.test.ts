@@ -44,8 +44,16 @@ describe("buildMessages (demo scenario)", () => {
     expect(internal.body).toMatch(/allergikkokoti/);
   });
 
+  it("asks the substitute first when the visit extends their day, and holds the customer message", () => {
+    const consent = plan.assignments.find((a) => a.chosen.needsCleanerConsent)!;
+    const forVisit = messages.filter((m) => m.visitId === consent.visitId);
+    expect(forVisit).toHaveLength(1);
+    expect(forVisit[0].channel).toBe("internal");
+    expect(forVisit[0].body).toMatch(/^Pystytkö ottamaan sijaiskeikan .* Vastaa K tai E\.$/);
+  });
+
   it("only says 'regular cleaner' when the absent cleaner really is the customer's regular one", () => {
-    const sanna = plan.assignments[0];
+    const sanna = plan.assignments.find((a) => !a.chosen.needsCleanerConsent)!;
     const customer = data.customers.find((c) => c.id === data.visits.find((v) => v.id === sanna.visitId)!.customerId)!;
     const asRegular = buildMessages(plan, data.visits, data.customers, data.cleaners).find((m) => m.visitId === sanna.visitId && m.channel !== "internal");
     const notRegular = buildMessages(plan, data.visits, data.customers.map((c) => (c.id === customer.id ? { ...c, regularCleanerId: "matti" } : c)), data.cleaners).find(

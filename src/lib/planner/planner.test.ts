@@ -291,3 +291,53 @@ describe("planAbsence: several absences (code review findings)", () => {
     expect(!(p?.date === "2026-12-04" && p?.cleanerId === "near")).toBe(true);
   });
 });
+
+describe("clock and cleaner consent", () => {
+  const customers = [cust("A", KALLIO), cust("B", TOOLO), cust("D", VUOSAARI)];
+
+  it("nobody can leave before the current time", () => {
+    const c = cleaner("x", KALLIO);
+    const ctx = ctxFor(customers);
+    const at9 = evaluateCandidate(visit("v", "A", null, 8, { durationMin: 120 }), c, [], ctx, { allowDelay: true, nowMin: 9 * 60 });
+    expect("totalCost" in at9 && at9.newStartMin).toBeGreaterThanOrEqual(9 * 60);
+  });
+
+  it("a visit that can no longer be reached in time is proposed for another day", () => {
+    const cleaners = [cleaner("sick", KALLIO), cleaner("x", KALLIO)];
+    const visits = [visit("v1", "A", "sick", 8, { durationMin: 120 })];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {}, nowMin: 11 * 60 });
+    expect(plan.assignments).toHaveLength(0);
+    expect(plan.reschedules).toHaveLength(1);
+  });
+
+  it("asks the cleaner when the visit would extend their planned day", () => {
+    const ctx = ctxFor(customers);
+    const later = [visit("own", "B", "x", 12.5, { durationMin: 120 })]; // day 12.30–14.30
+    const r = evaluateCandidate(visit("v", "A", null, 8, { durationMin: 150 }), cleaner("x", KALLIO), later, ctx);
+    if (!("totalCost" in r)) throw new Error("expected a candidate");
+    expect(r.needsCleanerConsent).toBe(true);
+    expect(r.dayExtensionMin).toBeGreaterThan(4 * 60);
+    expect(r.lines.some((l) => l.label.includes("kysy siivoojalta"))).toBe(true);
+  });
+
+  it("no consent needed when the visit fits inside the planned day", () => {
+    const ctx = ctxFor(customers);
+    const day = [visit("m", "B", "x", 8, { durationMin: 120 }), visit("e", "B", "x", 14, { durationMin: 120 })];
+    const r = evaluateCandidate(visit("v", "A", null, 11, { durationMin: 120 }), cleaner("x", KALLIO), day, ctx);
+    if (!("totalCost" in r)) throw new Error("expected a candidate");
+    expect(r.needsCleanerConsent).toBe(false);
+  });
+
+  it("prefers a cleaner who is already working at that time", () => {
+    // Both live in Kallio; "busy" works 8–10 and 14–16 nearby, "free" has nothing booked today
+    const cleaners = [cleaner("sick", KALLIO), cleaner("free", KALLIO), cleaner("busy", KALLIO)];
+    const visits = [
+      visit("v1", "A", "sick", 11, { durationMin: 120 }),
+      visit("b1", "B", "busy", 8, { durationMin: 120 }),
+      visit("b2", "B", "busy", 14, { durationMin: 120 }),
+    ];
+    const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {} });
+    expect(plan.assignments[0].chosen.cleanerId).toBe("busy");
+    expect(plan.summary.cleanerConsents).toBe(0);
+  });
+});

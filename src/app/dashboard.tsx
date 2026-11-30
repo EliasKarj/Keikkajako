@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
+import { DEMO_CLOCK_MIN } from "@/lib/demo/generate";
 import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
@@ -332,7 +333,7 @@ export default function Dashboard({ date, cleaners, customers, visits, outbox, a
                         ? `${scenarioName.split(" ")[0]}n keikat on järjestetty. Viestit ovat alla.`
                         : scenarioReported
                           ? `${scenarioName} on sairas. Ilmoitus näkyy taulun yläpuolella.`
-                          : `Klo 6.45 ${scenarioName} ilmoittaa tekstiviestillä olevansa sairas. Ilmoitus tulee rajapinnan kautta (POST /api/absences).`}
+                          : `Klo ${fmtTime(DEMO_CLOCK_MIN)} ${scenarioName} ilmoittaa tekstiviestillä olevansa sairas. Ilmoitus tulee rajapinnan kautta (POST /api/absences). Sijaiset lasketaan tilanteesta klo ${fmtTime(DEMO_CLOCK_MIN)}, joten ketään ei lähetetä ennen sitä.`}
                     </p>
                     {!scenarioReported && (
                       <button onClick={() => receiveSms(SCENARIO_CLEANER)} disabled={busy} className={`${buttonClass("primary")} mt-2`}>

@@ -1,7 +1,7 @@
 // Data access used by API routes and the seed script. Takes a client as a parameter so the same
 // code runs in Next.js (service role) and in a plain Node script.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { generateDemoData } from "@/lib/demo/generate";
+import { DEMO_CLOCK_MIN, generateDemoData } from "@/lib/demo/generate";
 import { buildMessages } from "@/lib/planner/messages";
 import { planAbsence, planSignature } from "@/lib/planner/planner";
 import { addDays } from "@/lib/planner/time";
@@ -59,7 +59,7 @@ export async function loadWorld(db: SupabaseClient, fromDate: string) {
 
 export async function previewPlan(db: SupabaseClient, cleanerId: string, date: string): Promise<Plan> {
   const world = await loadWorld(db, date);
-  return planAbsence({ date, absentCleanerId: cleanerId, ...world });
+  return planAbsence({ date, absentCleanerId: cleanerId, nowMin: DEMO_CLOCK_MIN, ...world });
 }
 
 /**
@@ -81,13 +81,15 @@ export async function applyPlan(
   source: "ui" | "sms" | "webhook" = "ui",
 ) {
   const world = await loadWorld(db, date);
-  const plan = planAbsence({ date, absentCleanerId: cleanerId, ...world });
+  const plan = planAbsence({ date, absentCleanerId: cleanerId, nowMin: DEMO_CLOCK_MIN, ...world });
   if (expectedSignature !== null && planSignature(plan) !== expectedSignature) {
     throw new StalePlanError(plan);
   }
   const { error } = await db.rpc("apply_plan", { p: buildApplyPayload(world, plan, cleanerId, date, actor, source) });
   if (error?.message.includes("plan_stale")) {
-    throw new StalePlanError(planAbsence({ date, absentCleanerId: cleanerId, ...(await loadWorld(db, date)) }));
+    throw new StalePlanError(
+      planAbsence({ date, absentCleanerId: cleanerId, nowMin: DEMO_CLOCK_MIN, ...(await loadWorld(db, date)) }),
+    );
   }
   if (error) throw new Error(`apply_plan: ${error.message}`);
   return { plan };

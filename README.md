@@ -56,6 +56,13 @@ Keikkajako tekee kaksi asiaa:
   työtunnin hinta, myöhästyminen (asiakaskokemus) ja bonus, jos siivooja tuntee asiakkaan entuudestaan.
   Yhteismitta on helppo ymmärtää ("Jarin valinta maksaa 18,54 €"), ja kertoimet ovat liiketoiminnan
   säädettäviä (`DEFAULT_CONFIG`).
+- **Kellonaika:** suunnittelija saa nykyhetken syötteenä, eikä ketään lähetetä ennen sitä. Keikka, jota ei
+  enää ehditä hoitaa, siirtyy toiselle päivälle. Demossa kello on kiinteä 6.45 (sairastumisilmoituksen hetki), jotta
+  skenaario toimii samoin mihin aikaan tahansa demo avataan. Oikeassa käytössä kellona on nykyhetki.
+- **Siivoojan päivä on sovittu, ei vapaata aikaa.** Jos sijaiskeikka pidentää siivoojan päivää (ennen ensimmäistä tai
+  viimeisen sovitun keikan jälkeen), häneltä kysytään ensin (K/E), eikä asiakkaalle kerrota ennen vahvistusta.
+  Pidennys maksaa pisteytyksessä, joten työssä jo olevia suositaan. Demossa Sannan päivä alkaa normaalisti klo 12.30,
+  joten 8.00-keikka vaatii hänen suostumuksensa.
 - **Kotisiivouksen säännöt:** työvuorot, päällekkäisyydet, allergikkokoti ei saa siivoojaa suoraan
   lemmikkitaloudesta, ja ovisääntö: jos asiakas avaa oven itse ja siivooja on yli 30 min myöhässä,
   avaus varmistetaan.
@@ -119,7 +126,7 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 
 ## Testaus
 
-- **45 testiä** (`npm test`, Vitest):
+- **51 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
@@ -159,7 +166,8 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
 - Etäisyys on linnuntie × 1,3 ja keskinopeus 25 km/h. Ei ruuhkia eikä oikeaa reititystä.
 - Lounastaukoa ja parisiivouksia ei mallinneta. Keikkaa voi myöhentää, mutta ei aikaistaa.
 - Työnjohtaja voi hyväksyä tai hylätä ehdotuksen, mutta ei vielä vaihtaa yksittäistä sijaista vaihtoehtoon.
-- Siirretty keikka odottaa asiakkaan vastausta, mutta vastauksen (K/E) käsittely puuttuu.
+- Siirretty keikka odottaa asiakkaan vastausta, ja sijaiselta kysytään suostumus, mutta vastausten (K/E) käsittely
+  puuttuu. Jos sijainen kieltäytyy, työnjohtaja laskee ehdotuksen uudelleen.
 - E2E-testi (Playwright) puuttuu. Selainpolku on testattu käsin.
 - Muutoksen perumista käyttöliittymästä ei ole, vaikka alkuperäiset tiedot tallennetaan.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
