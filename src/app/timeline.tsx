@@ -103,6 +103,8 @@ export default function Timeline({
                     ? "stripe border-signal text-ink"
                     : proposal
                       ? "border-dashed border-signal bg-surface text-ink"
+                      : v.pendingConsent
+                        ? "border-dashed border-primary bg-primary-soft text-ink"
                       : v.status === "done"
                         ? "border-line bg-bg text-muted"
                         : v.status === "in_progress"
@@ -111,7 +113,7 @@ export default function Timeline({
                             ? "border-primary bg-primary text-white"
                             : "border-line bg-surface text-ink";
                   const onPrimary =
-                    substitute && v.status === "scheduled" && !orphan;
+                    substitute && v.status === "scheduled" && !orphan && !v.pendingConsent;
                   return (
                     <div
                       key={v.id}
@@ -131,6 +133,8 @@ export default function Timeline({
                       >
                         {proposal
                           ? "siirtoehdotus"
+                          : v.pendingConsent
+                            ? `kysytty ${cleanerName(v.cleanerId).split(" ")[0]}lta`
                           : v.status === "done"
                             ? `Valmis ${v.completedAt}`
                             : v.status === "in_progress"

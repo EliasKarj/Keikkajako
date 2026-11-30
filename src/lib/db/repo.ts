@@ -3,9 +3,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEMO_CLOCK_MIN, generateDemoData } from "@/lib/demo/generate";
 import { buildMessages } from "@/lib/planner/messages";
-import { planAbsence, planSignature } from "@/lib/planner/planner";
-import { addDays } from "@/lib/planner/time";
-import type { Plan } from "@/lib/planner/types";
+import { planAbsence, planSignature, replanVisit } from "@/lib/planner/planner";
+import { addDays, fmtDate, fmtTime, parseTime } from "@/lib/planner/time";
+import type { Candidate, Plan, Visit } from "@/lib/planner/types";
 import {
   cleanerFromRow,
   cleanerToRow,
@@ -117,6 +117,7 @@ export function buildApplyPayload(
         start_time: toPgTime(a.chosen.newStartMin),
         status: "scheduled",
         needs_door_confirmation: a.chosen.needsDoorConfirmation,
+        pending_consent: a.chosen.needsCleanerConsent,
         original_start_time: toPgTime(v.startMin),
       };
     }),
@@ -262,4 +263,204 @@ export async function resetDemo(db: SupabaseClient, today: string, opts: { onlyI
 /** YYYY-MM-DD in Finnish time, regardless of the server's time zone (Vercel runs in UTC). */
 export function todayInHelsinki(now = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Helsinki" }).format(now);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Answers to proposals
+// ---------------------------------------------------------------------------------------------
+
+async function loadVisitRow(db: SupabaseClient, visitId: string): Promise<VisitRow> {
+  const { data, error } = await db.from("visits").select("*").eq("id", visitId).maybeSingle();
+  if (error) throw new Error(`visit: ${error.message}`);
+  if (!data) throw new HttpError(404, "Keikkaa ei löydy");
+  return data as VisitRow;
+}
+
+const expectOf = (r: VisitRow) => ({
+  cleaner_id: r.cleaner_id,
+  date: r.date,
+  start_time: r.start_time,
+  status: r.status,
+  pending_consent: r.pending_consent ?? false,
+});
+
+/** The visit as it was originally agreed with the customer (before any substitute or move). */
+const originalOf = (r: VisitRow): Visit => ({
+  ...visitFromRow(r),
+  cleanerId: r.original_cleaner_id,
+  date: r.original_date ?? r.date,
+  startMin: parseTime(r.original_start_time ?? r.start_time),
+  status: "scheduled",
+});
+
+/** A one-visit plan, so the same message rules (buildMessages) apply to answers too. */
+function miniPlan(absentCleanerId: string, date: string, part: Partial<Pick<Plan, "assignments" | "reschedules">>): Plan {
+  return {
+    absentCleanerId,
+    date,
+    assignments: part.assignments ?? [],
+    reschedules: part.reschedules ?? [],
+    summary: { affectedVisits: 1, revenueAtRisk: 0, revenueKept: 0, extraKm: 0, extraTravelMin: 0, extraCostEur: 0, doorConfirmations: 0, cleanerConsents: 0, reschedules: 0 },
+  };
+}
+
+async function writeResponse(
+  db: SupabaseClient,
+  row: VisitRow,
+  set: Record<string, unknown>,
+  messages: { visitId: string; channel: string; recipient: string; body: string }[],
+  actor: string,
+  action: string,
+) {
+  const { error } = await db.rpc("respond_visit", {
+    p: {
+      visit_id: row.id,
+      expect: expectOf(row),
+      set: { add_declined: [], ...set },
+      messages: messages.map((m) => ({ visit_id: m.visitId, channel: m.channel, recipient: m.recipient, body: m.body })),
+      actor,
+      action,
+    },
+  });
+  if (error?.message.includes("plan_stale")) throw new HttpError(409, "Keikan tilanne muuttui. Päivitä näkymä ja yritä uudelleen.");
+  if (error) throw new Error(`respond_visit: ${error.message}`);
+}
+
+/**
+ * The substitute answers the request (K/E).
+ * Yes: the visit is confirmed and the customer is told now.
+ * No: another substitute is looked for on the same day (not anyone who already declined); if there
+ * is none, the customer gets a proposal for a later day.
+ */
+export async function respondToConsent(
+  db: SupabaseClient,
+  visitId: string,
+  accept: boolean,
+  actor: string,
+  onlyCleanerId?: string,
+) {
+  const row = await loadVisitRow(db, visitId);
+  if (!row.pending_consent || !row.original_cleaner_id) throw new HttpError(409, "Keikka ei odota sijaisen vastausta.");
+  if (onlyCleanerId && row.cleaner_id !== onlyCleanerId) throw new HttpError(403, "Ei oma keikka");
+
+  const original = originalOf(row);
+  const world = await loadWorld(db, original.date);
+  const absent = row.original_cleaner_id;
+  const current = visitFromRow(row);
+
+  if (accept) {
+    // Tell the customer now: same rules as when the plan was accepted, minus the question
+    const chosen: Candidate = {
+      cleanerId: row.cleaner_id!,
+      newStartMin: current.startMin,
+      delayMin: current.startMin - original.startMin,
+      extraKm: 0,
+      extraTravelMin: 0,
+      needsDoorConfirmation: row.needs_door_confirmation,
+      needsCleanerConsent: false,
+      dayExtensionMin: 0,
+      totalCost: 0,
+      lines: [],
+    };
+    const msgs = buildMessages(
+      miniPlan(absent, original.date, { assignments: [{ visitId, chosen, alternatives: [] }] }),
+      [original],
+      world.customers,
+      world.cleaners,
+    ).filter((m) => m.channel !== "internal");
+    await writeResponse(db, row, { ...expectOf(row), pending_consent: false, needs_door_confirmation: row.needs_door_confirmation }, msgs, actor, "consent_accepted");
+    return { result: "confirmed" as const };
+  }
+
+  const r = replanVisit({
+    date: original.date,
+    absentCleanerId: absent,
+    ...world,
+    visits: world.visits.filter((v) => v.id !== visitId),
+    nowMin: DEMO_CLOCK_MIN,
+    visit: original,
+    excludeCleanerIds: [...(row.declined_by ?? []), row.cleaner_id!],
+  });
+  const plan = r.assignment
+    ? miniPlan(absent, original.date, { assignments: [{ visitId, chosen: r.assignment, alternatives: [] }] })
+    : miniPlan(absent, original.date, { reschedules: [{ visitId, reasons: r.reasons, proposal: r.proposal }] });
+  const msgs = buildMessages(plan, [original], world.customers, world.cleaners);
+  const set = r.assignment
+    ? {
+        cleaner_id: r.assignment.cleanerId,
+        date: original.date,
+        start_time: toPgTime(r.assignment.newStartMin),
+        status: "scheduled",
+        pending_consent: r.assignment.needsCleanerConsent,
+        needs_door_confirmation: r.assignment.needsDoorConfirmation,
+      }
+    : {
+        cleaner_id: r.proposal?.cleanerId ?? null,
+        date: r.proposal?.date ?? original.date,
+        start_time: toPgTime(r.proposal?.startMin ?? original.startMin),
+        status: "needs_reschedule",
+        pending_consent: false,
+        needs_door_confirmation: false,
+      };
+  await writeResponse(db, row, { ...set, add_declined: [row.cleaner_id] }, msgs, actor, "consent_declined");
+  return { result: r.assignment ? ("new_substitute" as const) : ("rescheduled" as const), cleanerId: r.assignment?.cleanerId ?? r.proposal?.cleanerId ?? null };
+}
+
+/**
+ * The customer answers a proposed new time.
+ * Yes: the visit is booked; the cleaner is told.
+ * No: the next free slot after the declined day is proposed (or "we will call you" if none).
+ */
+export async function respondToCustomer(db: SupabaseClient, visitId: string, accept: boolean, actor: string) {
+  const row = await loadVisitRow(db, visitId);
+  if (row.status !== "needs_reschedule" || !row.cleaner_id) throw new HttpError(409, "Keikalle ei ole ehdotettua aikaa.");
+  const world = await loadWorld(db, row.date);
+  const customer = world.customers.find((c) => c.id === row.customer_id)!;
+  const cleaner = world.cleaners.find((c) => c.id === row.cleaner_id)!;
+  const current = visitFromRow(row);
+
+  if (accept) {
+    const msgs = [
+      {
+        visitId,
+        channel: "internal",
+        recipient: cleaner.name,
+        body: `Uusi keikka ${fmtDate(current.date)} klo ${fmtTime(current.startMin)}: ${customer.name}, ${customer.district}, ${current.durationMin} min. Asiakas hyväksyi siirron.`,
+      },
+    ];
+    await writeResponse(db, row, { ...expectOf(row), status: "scheduled", pending_consent: false, needs_door_confirmation: false }, msgs, actor, "reschedule_accepted");
+    return { result: "booked" as const };
+  }
+
+  const original = originalOf(row);
+  const r = replanVisit({
+    date: original.date,
+    absentCleanerId: row.original_cleaner_id ?? "",
+    ...world,
+    visits: world.visits.filter((v) => v.id !== visitId),
+    visit: original,
+    rescheduleAfter: row.date,
+  });
+  const msgs = buildMessages(
+    miniPlan(row.original_cleaner_id ?? "", original.date, { reschedules: [{ visitId, reasons: [], proposal: r.proposal }] }),
+    [original],
+    world.customers,
+    world.cleaners,
+  );
+  await writeResponse(
+    db,
+    row,
+    {
+      cleaner_id: r.proposal?.cleanerId ?? null,
+      date: r.proposal?.date ?? row.date,
+      start_time: toPgTime(r.proposal?.startMin ?? original.startMin),
+      status: "needs_reschedule",
+      pending_consent: false,
+      needs_door_confirmation: false,
+    },
+    msgs,
+    actor,
+    "reschedule_declined",
+  );
+  return { result: r.proposal ? ("new_proposal" as const) : ("no_slot" as const) };
 }

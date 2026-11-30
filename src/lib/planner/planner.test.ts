@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCandidate, planAbsence } from "./planner";
+import { evaluateCandidate, planAbsence, replanVisit } from "./planner";
 import { haversineKm } from "./geo";
 import { DEFAULT_CONFIG, type Cleaner, type Customer, type Visit } from "./types";
 
@@ -339,5 +339,57 @@ describe("clock and cleaner consent", () => {
     const plan = planAbsence({ date: DATE, absentCleanerId: "sick", cleaners, customers, visits, history: {} });
     expect(plan.assignments[0].chosen.cleanerId).toBe("busy");
     expect(plan.summary.cleanerConsents).toBe(0);
+  });
+});
+
+describe("replanVisit: answers to proposals", () => {
+  const customers = [cust("A", KALLIO), cust("B", TOOLO)];
+  const cleaners = [cleaner("sick", KALLIO), cleaner("sanna", KALLIO), cleaner("matti", TOOLO)];
+  const original = visit("v1", "A", "sick", 9);
+
+  it("finds another substitute when the first one declines", () => {
+    const r = replanVisit({
+      date: DATE,
+      absentCleanerId: "sick",
+      cleaners,
+      customers,
+      visits: [],
+      history: {},
+      visit: original,
+      excludeCleanerIds: ["sanna"],
+    });
+    expect(r.assignment?.cleanerId).toBe("matti");
+  });
+
+  it("proposes a later day when nobody else can take it", () => {
+    const r = replanVisit({
+      date: DATE,
+      absentCleanerId: "sick",
+      cleaners,
+      customers,
+      visits: [],
+      history: {},
+      visit: original,
+      excludeCleanerIds: ["sanna", "matti"],
+    });
+    expect(r.assignment).toBeNull();
+    expect(r.proposal?.date).toBe("2026-12-04");
+  });
+
+  it("after the customer declines a day, proposes a slot after that day", () => {
+    const r = replanVisit({
+      date: DATE,
+      absentCleanerId: "sick",
+      cleaners,
+      customers,
+      visits: [],
+      history: {},
+      visit: original,
+      rescheduleAfter: "2026-12-04",
+    });
+    expect(r.assignment).toBeNull();
+    // Friday was declined, the weekend is skipped
+    expect(r.proposal?.date).toBe("2026-12-07");
+    expect(r.proposal?.startMin).toBe(9 * 60);
   });
 });

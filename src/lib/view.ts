@@ -11,6 +11,8 @@ export interface VisitView extends Visit {
   /** Clock time ("10.42") when the cleaner started / completed the visit */
   startedAt: string | null;
   completedAt: string | null;
+  /** The substitute has been asked and has not answered yet */
+  pendingConsent: boolean;
 }
 
 /** ISO timestamp -> "10.42" in Finnish time */
@@ -26,6 +28,7 @@ export const visitViewFromRow = (r: VisitRow): VisitView => ({
   needsDoorConfirmation: r.needs_door_confirmation,
   startedAt: clockFi(r.started_at),
   completedAt: clockFi(r.completed_at),
+  pendingConsent: r.pending_consent ?? false,
 });
 
 export interface OutboxView {

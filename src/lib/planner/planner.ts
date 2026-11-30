@@ -349,3 +349,46 @@ export function planSignature(plan: Plan): string {
   );
   return [...a, ...r].sort().join("|");
 }
+
+export interface ReplanResult {
+  /** A new substitute on the original day, or null */
+  assignment: Candidate | null;
+  /** If no substitute: a slot on a later day, or null (agree a time with the customer) */
+  proposal: RescheduleProposal["proposal"];
+  reasons: Rejection[];
+}
+
+/**
+ * Re-plan ONE visit after someone said no.
+ *
+ * - The substitute declined (`excludeCleanerIds`): look for another substitute on the original day,
+ *   otherwise propose a later day.
+ * - The customer declined a proposed day (`rescheduleAfter`): propose the next slot after it.
+ *
+ * `input.visits` must be the current state WITHOUT the visit being re-planned, and `visit` must
+ * carry the originally agreed date and start time.
+ */
+export function replanVisit(
+  input: PlannerInput & { visit: Visit; excludeCleanerIds?: string[]; rescheduleAfter?: string },
+): ReplanResult {
+  const cfg = input.config ?? DEFAULT_CONFIG;
+  const ctx: Ctx = { cfg, customers: new Map(input.customers.map((c) => [c.id, c])), history: input.history };
+  const exclude = new Set(input.excludeCleanerIds ?? []);
+  const booked = new Map<string, Map<string, Visit[]>>();
+
+  if (!input.rescheduleAfter) {
+    const absent = absentOn(input, input.visit.date);
+    const available = input.cleaners.filter((c) => !absent.has(c.id) && !exclude.has(c.id));
+    const schedules = new Map(available.map((c) => [c.id, scheduleFor(input.visits, c.id, input.visit.date)]));
+    const { candidates, rejections } = rankCandidates(input.visit, available, schedules, ctx, {
+      allowDelay: true,
+      nowMin: input.nowMin,
+    });
+    if (candidates.length > 0) return { assignment: candidates[0], proposal: null, reasons: [] };
+    return { assignment: null, proposal: findRescheduleSlot(input.visit, input, ctx, booked), reasons: rejections };
+  }
+
+  // Search days after the declined one, at the originally agreed time
+  const from: Visit = { ...input.visit, date: input.rescheduleAfter };
+  return { assignment: null, proposal: findRescheduleSlot(from, input, ctx, booked), reasons: [] };
+}

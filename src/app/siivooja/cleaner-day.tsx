@@ -97,6 +97,25 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
     }
   }
 
+  /** The substitute's answer to a request (K/E) */
+  async function answer(visitId: string, accept: boolean) {
+    setActing(visitId);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/visits/respond", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visitId, kind: "consent", accept }),
+      });
+      if (!res.ok) setActionError((await res.json()).error ?? "Virhe");
+      await load();
+    } catch {
+      setActionError("Yhteys katkesi. Yritä uudelleen.");
+    } finally {
+      setActing(null);
+    }
+  }
+
   async function logout() {
     await createClient("cleaner").auth.signOut({ scope: "local" });
     router.push("/login");
@@ -189,7 +208,22 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
                   )}
                 </ul>
                 <div className="mt-3">
-                  {v.status === "scheduled" && (
+                  {v.pendingConsent && (
+                    <div className="space-y-2 rounded-lg bg-primary-soft p-3">
+                      <p className="text-sm font-medium">
+                        Työnjohto kysyy: pystytkö ottamaan tämän sijaiskeikan? Se on sovitun päiväsi ulkopuolella.
+                      </p>
+                      <div className="flex gap-2">
+                        <button onClick={() => answer(v.id, true)} disabled={acting !== null} className={`${buttonClass("primary")} flex-1`}>
+                          Otan keikan
+                        </button>
+                        <button onClick={() => answer(v.id, false)} disabled={acting !== null} className={`${buttonClass("secondary")} flex-1`}>
+                          En pysty
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {v.status === "scheduled" && !v.pendingConsent && (
                     <button
                       onClick={() => progress(v.id, "start")}
                       disabled={acting !== null || visits.some((x) => x.status === "in_progress")}

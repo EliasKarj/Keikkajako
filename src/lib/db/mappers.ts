@@ -42,6 +42,8 @@ export interface VisitRow {
   updated_at?: string;
   started_at?: string | null;
   completed_at?: string | null;
+  pending_consent?: boolean;
+  declined_by?: string[];
 }
 
 export interface HistoryRow {
@@ -114,6 +116,8 @@ export const visitToRow = (v: Visit): VisitRow => ({
   original_date: null,
   needs_door_confirmation: false,
   updated_at: new Date().toISOString(),
+  pending_consent: false,
+  declined_by: [],
 });
 
 export const visitFromRow = (r: VisitRow): Visit => ({

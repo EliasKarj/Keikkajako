@@ -66,6 +66,7 @@ export default function Dashboard({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(SCENARIO_CLEANER);
   const [viewDate, setViewDate] = useState(date);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Normal workflow: cleaners start and complete visits on their phones; refresh the board live
   useEffect(() => {
@@ -116,7 +117,10 @@ export default function Dashboard({
       (v) => v.date === date && v.cleanerId === id && v.status === "scheduled",
     ).length;
   const pendingAbsent = absentIds.filter((id) => openFor(id) > 0);
-  const waiting = visits.filter((v) => v.status === "needs_reschedule");
+  // Everything that waits for someone's answer: substitutes asked, and new times offered to customers
+  const awaitingConsent = visits.filter((v) => v.pendingConsent);
+  const awaitingCustomer = visits.filter((v) => v.status === "needs_reschedule");
+  const awaitingCount = awaitingConsent.length + awaitingCustomer.filter((v) => v.cleanerId).length;
   const scenarioReported = absentIds.includes(SCENARIO_CLEANER);
   const scenarioDone = scenarioReported && openFor(SCENARIO_CLEANER) === 0;
   const doneCount = visits.filter(
@@ -190,6 +194,23 @@ export default function Dashboard({
       setPlan(null);
       router.refresh();
     }
+  }
+
+  async function respond(visitId: string, kind: "consent" | "customer", accept: boolean) {
+    const json = await call("/api/visits/respond", { method: "POST", body: JSON.stringify({ visitId, kind, accept }) });
+    if (!json) return;
+    const who = json.cleanerId ? cleanerName(json.cleanerId) : null;
+    setNotice(
+      {
+        confirmed: "Sijainen vahvisti keikan. Asiakkaalle lähti viesti.",
+        new_substitute: `Uusi sijainen: ${who}. Viesti lähti.`,
+        rescheduled: `Muita sijaisia ei ole. Asiakkaalle ehdotettiin uutta aikaa${who ? ` (${who})` : ""}.`,
+        booked: "Siirto vahvistettu. Siivoojalle lähti viesti.",
+        new_proposal: "Asiakkaalle ehdotettiin seuraavaa vapaata aikaa.",
+        no_slot: "Vapaata aikaa ei löytynyt viikon sisällä. Sovi aika asiakkaan kanssa.",
+      }[json.result as string] ?? null,
+    );
+    router.refresh();
   }
 
   async function reset() {
@@ -358,6 +379,10 @@ export default function Dashboard({
                       <span className="inline-block h-3 w-4 rounded-sm border border-dashed border-signal bg-surface" />
                       siirtoehdotus
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-3 w-4 rounded-sm border border-dashed border-primary bg-primary-soft" />
+                      odottaa sijaisen vastausta
+                    </span>
                   </span>
                 }
               >
@@ -432,36 +457,69 @@ export default function Dashboard({
               />
             </Card>
 
-            {waiting.length > 0 && (
-              <section aria-labelledby="waiting-title">
-                <h2 id="waiting-title" className="text-base font-semibold">
-                  Siirrot odottavat asiakkaan vastausta
-                </h2>
-                <ul className="mt-3 divide-y divide-line border-y border-line">
-                  {waiting.map((v) => {
+          </div>
+
+          <div className="space-y-6 xl:sticky xl:top-22">
+            {notice && !plan && (
+              <p role="status" className="pulse-once rounded-lg bg-primary-soft px-4 py-3 text-sm font-medium text-primary">
+                {notice}
+              </p>
+            )}
+            {!plan && awaitingConsent.length + awaitingCustomer.length > 0 && (
+              <Card className="border-t-4 border-t-signal">
+                <CardHeader title={`Odottaa vastausta (${awaitingCount})`} sub="Kirjaa vastaus, kun se tulee. Kieltäytymisestä lasketaan heti uusi vaihtoehto." />
+                <ul className="divide-y divide-line">
+                  {awaitingConsent.map((v) => {
+                    const c = customerById.get(v.customerId)!;
+                    const sub = cleanerName(v.cleanerId);
+                    const first = sub.split(" ")[0];
+                    return (
+                      <li key={v.id} className="space-y-2 p-5 text-sm">
+                        <p>
+                          <b>{first}</b>: pystyykö ottamaan sijaiskeikan?
+                        </p>
+                        <p className="text-muted">
+                          {fmtDate(v.date)} klo {fmtTime(v.startMin)}, {c.name}, {c.district}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={() => respond(v.id, "consent", true)} disabled={busy} className={buttonClass("primary")}>
+                            {first} hyväksyi
+                          </button>
+                          <button onClick={() => respond(v.id, "consent", false)} disabled={busy} className={buttonClass("secondary")}>
+                            {first} ei pysty
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                  {awaitingCustomer.map((v) => {
                     const c = customerById.get(v.customerId)!;
                     return (
-                      <li
-                        key={v.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
-                      >
-                        <span>
-                          <b>{c.name}</b>, {c.district}
-                        </span>
-                        <span className="text-muted">
+                      <li key={v.id} className="space-y-2 p-5 text-sm">
+                        <p>
+                          <b>{c.name}</b> ({c.district}): sopiiko uusi aika?
+                        </p>
+                        <p className="text-muted">
                           {v.cleanerId
                             ? `Ehdotettu ${fmtDate(v.date)} klo ${fmtTime(v.startMin)}, ${cleanerName(v.cleanerId)}`
-                            : "Uusi aika sovitaan asiakkaan kanssa"}
-                        </span>
+                            : "Vapaata aikaa ei löytynyt. Sovi aika asiakkaan kanssa."}
+                        </p>
+                        {v.cleanerId && (
+                          <div className="flex flex-wrap gap-2">
+                            <button onClick={() => respond(v.id, "customer", true)} disabled={busy} className={buttonClass("primary")}>
+                              Asiakas hyväksyi
+                            </button>
+                            <button onClick={() => respond(v.id, "customer", false)} disabled={busy} className={buttonClass("secondary")}>
+                              Ei sovi, ehdota uusi aika
+                            </button>
+                          </div>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
-              </section>
+              </Card>
             )}
-          </div>
-
-          <div className="space-y-6 xl:sticky xl:top-22">
             {!plan && (
               <Card className="p-5">
                 <h2 className="text-base font-semibold">Kokeile demoa</h2>

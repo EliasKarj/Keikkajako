@@ -36,9 +36,13 @@ Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja nelj�
    Allergikkokodin keikka siirtyy, koska ainoa lähellä oleva vapaa siivooja tulee koirataloudesta.
 5. Paina **Hyväksy ja lähetä viestit**. Sannan puhelimeen ilmestyy uusi sijaiskeikka, jonka hän voi aloittaa
    kuten muutkin, ja lähtevät viestit näkyvät työnjohtajan sivulla.
-6. Avaa taulun välilehti **ti** (tai seuraava arkipäivä): allergiakodin siirtoehdotus näkyy siellä katkoviivalla
+6. **Vastaukset:** Sanna näkee puhelimessaan pyynnön (**Otan keikan** / **En pysty**). Jos hän kieltäytyy,
+   järjestelmä etsii heti toisen sijaisen tai ehdottaa asiakkaalle uutta aikaa. Työnjohtajan "Odottaa vastausta"
+   -listassa kirjataan asiakkaan vastaus siirtoon: **Asiakas hyväksyi** varaa ajan, **Ei sovi** ehdottaa seuraavaa
+   vapaata aikaa.
+7. Avaa taulun välilehti **ti** (tai seuraava arkipäivä): allergiakodin siirtoehdotus näkyy siellä katkoviivalla
    ehdotetun siivoojan rivillä, kunnes asiakas vastaa.
-7. **Nollaa demo** palauttaa lähtötilanteen.
+8. **Nollaa demo** palauttaa lähtötilanteen.
 
 ## Ratkaistu ongelma
 
@@ -67,6 +71,9 @@ Keikkajako tekee kaksi asiaa:
   viimeisen sovitun keikan jälkeen), häneltä kysytään ensin (K/E), eikä asiakkaalle kerrota ennen vahvistusta.
   Pidennys maksaa pisteytyksessä, joten työssä jo olevia suositaan. Demossa Sannan päivä alkaa normaalisti klo 12.30,
   joten 8.00-keikka vaatii hänen suostumuksensa.
+- **Ei-vastaus käynnistää uuden laskennan.** Kieltäytynyttä sijaista ei ehdoteta samaan keikkaan uudelleen, ja
+  asiakkaan hylkäämän päivän jälkeen haetaan seuraava vapaa aika. Vastaus tallennetaan samalla periaatteella kuin
+  hyväksyntä: yhdessä transaktiossa ja vain, jos keikan tila ei ole muuttunut välissä (`respond_visit`).
 - **Kotisiivouksen säännöt:** työvuorot, päällekkäisyydet, allergikkokoti ei saa siivoojaa suoraan
   lemmikkitaloudesta, ja ovisääntö: jos asiakas avaa oven itse ja siivooja on yli 30 min myöhässä,
   avaus varmistetaan.
@@ -126,11 +133,12 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 | `GET /api/plan?cleanerId=&date=` | työnjohtaja | ehdotus ilman muutoksia |
 | `POST /api/plan` | työnjohtaja | hyväksyy: laskee uudelleen, vertaa nähtyyn ehdotukseen ja tallentaa |
 | `POST /api/visits/progress` | siivooja (oma keikka) | aloittaa tai kuittaa keikan valmiiksi |
+| `POST /api/visits/respond` | sijainen (oma keikka) tai työnjohtaja | kirjaa sijaisen tai asiakkaan vastauksen, laskee uuden vaihtoehdon kieltäytyessä |
 | `POST /api/demo/reset` | työnjohtaja | luo demodatan uudelleen |
 
 ## Testaus
 
-- **51 testiä** (`npm test`, Vitest):
+- **61 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
@@ -141,6 +149,9 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
     kokonaan, poissaolo kirjataan kerran ja siivooja näkee vain omat tietonsa. Normaalin työnkulun säännöt:
     vain oma keikka, yksi kerrallaan käynnissä, oikea järjestys (aloitettu, sitten valmis). Jo aloitettua keikkaa
     ei siirretä sijaiselle.
+  - **vastausten käsittely päästä päähän:** oikeat palvelinfunktiot (`repo.ts`) ajetaan oikeaa SQL:ää vastaan
+    (PGlite). Testit kattavat suostumuksen ja kieltäytymisen, asiakkaan hyväksynnän ja hylkäyksen, sen ettei toinen
+    voi vastata sijaisen puolesta, ja sen että kaksinkertainen vastaus hylätään.
 - **Mutaatiotestit:** kun testit menivät heti läpi, tärkeimmät kohdat rikottiin tarkoituksella ("vaikein ensin"
   -järjestys, vanhentuneen hyväksynnän tarkistus, siivoojan RLS-rajaus). Vartioiva testi kaatui joka kerta.
 - **Koodikatselmointi:** erillinen katselmoija kävi koko koodin läpi ilman kehityskeskustelun kontekstia.
@@ -170,8 +181,8 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
 - Etäisyys on linnuntie × 1,3 ja keskinopeus 25 km/h. Ei ruuhkia eikä oikeaa reititystä.
 - Lounastaukoa ja parisiivouksia ei mallinneta. Keikkaa voi myöhentää, mutta ei aikaistaa.
 - Työnjohtaja voi hyväksyä tai hylätä ehdotuksen, mutta ei vielä vaihtaa yksittäistä sijaista vaihtoehtoon.
-- Siirretty keikka odottaa asiakkaan vastausta, ja sijaiselta kysytään suostumus, mutta vastausten (K/E) käsittely
-  puuttuu. Jos sijainen kieltäytyy, työnjohtaja laskee ehdotuksen uudelleen.
+- Vastaukset kirjataan napeilla (sijainen puhelimesta, asiakkaan vastaus työnjohtajalta). Tekstiviestivastausten
+  (K/E) automaattinen vastaanotto puuttuu; se olisi sama rajapinta kuin sairastumisilmoituksessa.
 - E2E-testi (Playwright) puuttuu. Selainpolku on testattu käsin.
 - Muutoksen perumista käyttöliittymästä ei ole, vaikka alkuperäiset tiedot tallennetaan.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
