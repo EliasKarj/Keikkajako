@@ -75,6 +75,29 @@ describe("checkMove: what the supervisor is warned about before a manual move", 
   });
 });
 
+describe("checkMove: when the cleaner must agree first", () => {
+  it("a move inside the cleaner's agreed day needs no agreement", () => {
+    // Jari's day is 8.00–16.30; the gap at 11.45 is inside it
+    expect(checkMove(input("v0002", "jari", 11 * 60 + 45)).agreementNeeded).toBeNull();
+  });
+
+  it("moving a visit later within the cleaner's own day needs no agreement", () => {
+    // Liisa's own visit, 8.00 -> 8.30: still between her first and last visit
+    expect(checkMove(input("v0001", "liisa", 8 * 60 + 30)).agreementNeeded).toBeNull();
+  });
+
+  it("a move that starts the cleaner's day earlier needs agreement, with the extra hours", () => {
+    // Sanna's day starts at 12.30; 10.00–12.00 adds 2.5 h
+    const r = checkMove(input("v0002", "sanna", 10 * 60));
+    expect(r.blockers).toEqual([]);
+    expect(r.agreementNeeded).toMatch(/pitenee 2,5 h/);
+  });
+
+  it("a move past the end of the shift needs agreement", () => {
+    expect(checkMove(input("v0018", "elina", 15 * 60 + 30)).agreementNeeded).toMatch(/työvuoron/);
+  });
+});
+
 describe("checkMove: messages", () => {
   it("new cleaner: tells the new and the old cleaner, and the customer in their channel", () => {
     const r = checkMove(input("v0002", "jari", 11 * 60 + 45));

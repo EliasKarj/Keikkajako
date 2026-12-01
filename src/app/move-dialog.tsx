@@ -48,13 +48,15 @@ export default function MoveDialog({
   nowMin?: number;
   onCancel: () => void;
   /** Resolves to an error message, or null when the move was saved */
-  onConfirm: (cleanerId: string, startMin: number) => Promise<string | null>;
+  onConfirm: (cleanerId: string, startMin: number, cleanerAgreed: boolean) => Promise<string | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [cleanerId, setCleanerId] = useState(draft.cleanerId);
   const [startMin, setStartMin] = useState(draft.startMin);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The tick is for one situation only: if the cleaner or time changes, it has to be given again
+  const [agreedFor, setAgreedFor] = useState<string | null>(null);
   const { visit } = draft;
   const customer = customers.find((c) => c.id === visit.customerId)!;
   const name = (id: string | null) =>
@@ -79,6 +81,8 @@ export default function MoveDialog({
       }),
     [visit, cleanerId, startMin, cleaners, customers, visits, absences, nowMin],
   );
+  const agreed = check.agreementNeeded !== null && agreedFor === check.agreementNeeded;
+  const canSave = check.changed && check.blockers.length === 0 && (check.agreementNeeded === null || agreed);
   const times = TIMES.includes(visit.startMin)
     ? TIMES
     : [...TIMES, visit.startMin].sort((a, b) => a - b);
@@ -87,7 +91,7 @@ export default function MoveDialog({
   async function confirm() {
     setBusy(true);
     setError(null);
-    const err = await onConfirm(cleanerId, startMin);
+    const err = await onConfirm(cleanerId, startMin, agreed);
     setBusy(false);
     if (err) setError(err);
   }
@@ -177,9 +181,25 @@ export default function MoveDialog({
               </ul>
             </div>
           )}
+          {check.changed && check.blockers.length === 0 && check.agreementNeeded && (
+            <div className="rounded-lg bg-signal-soft px-4 py-3">
+              <p className="font-semibold text-signal">Sovi siirrosta siivoojan kanssa</p>
+              <p className="mt-1">{check.agreementNeeded}. Viestit lähtevät vasta, kun vahvistat.</p>
+              <label className="mt-2 flex min-h-10 cursor-pointer items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreedFor(e.target.checked ? check.agreementNeeded : null)}
+                  className="h-5 w-5 accent-[var(--primary)]"
+                />
+                Olen sopinut tästä siivoojan kanssa
+              </label>
+            </div>
+          )}
           {check.changed &&
             check.blockers.length === 0 &&
-            check.warnings.length === 0 && (
+            check.warnings.length === 0 &&
+            !check.agreementNeeded && (
               <p className="rounded-lg bg-primary-soft px-4 py-3 font-medium text-primary">
                 Sopii aikatauluun: ei päällekkäisyyksiä, ajoajat riittävät.
               </p>
@@ -228,7 +248,7 @@ export default function MoveDialog({
           type="button"
           className={buttonClass("primary")}
           onClick={confirm}
-          disabled={busy || !check.changed || check.blockers.length > 0}
+          disabled={busy || !canSave}
         >
           {busy
             ? "Siirretään…"

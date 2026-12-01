@@ -266,6 +266,7 @@ export default function Dashboard({
   async function saveMove(
     toCleanerId: string,
     toStartMin: number,
+    cleanerAgreed: boolean,
   ): Promise<string | null> {
     if (!move) return null;
     const res = await fetch("/api/visits/move", {
@@ -277,6 +278,7 @@ export default function Dashboard({
         toStartMin,
         fromCleanerId: move.visit.cleanerId,
         fromStartMin: move.visit.startMin,
+        cleanerAgreed,
       }),
     }).catch(() => null);
     if (!res) return "Yhteys palvelimeen katkesi. Yritä uudelleen.";

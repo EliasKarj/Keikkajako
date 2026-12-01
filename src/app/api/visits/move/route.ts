@@ -9,8 +9,10 @@ const parseMin = (v: unknown, name: string) => {
 };
 
 /**
- * POST /api/visits/move { visitId, toCleanerId, toStartMin, fromCleanerId, fromStartMin }
+ * POST /api/visits/move { visitId, toCleanerId, toStartMin, fromCleanerId, fromStartMin, cleanerAgreed? }
  * Supervisor only. `from*` is where the visit was on the supervisor's screen (stale check).
+ * `cleanerAgreed`: the supervisor confirms the cleaner agreed, required when the move goes outside
+ * their shift or makes their agreed day longer.
  */
 export async function POST(req: Request) {
   try {
@@ -26,6 +28,7 @@ export async function POST(req: Request) {
       },
       session.userId,
       todayInHelsinki(),
+      body.cleanerAgreed === true,
     );
     return NextResponse.json(result);
   } catch (e) {

@@ -510,6 +510,8 @@ export async function moveVisit(
   from: { cleanerId: string | null; startMin: number },
   actor: string,
   today: string,
+  /** The supervisor has confirmed the cleaner agreed (needed when the move lengthens their day) */
+  cleanerAgreed = false,
 ) {
   const row = await loadVisitRow(db, visitId);
   if (row.cleaner_id !== from.cleanerId || parseTime(row.start_time) !== from.startMin) {
@@ -530,6 +532,9 @@ export async function moveVisit(
   });
   if (check.blockers.length) throw new HttpError(422, check.blockers.join(". "));
   if (!check.changed) return { moved: false, messages: [], warnings: [] };
+  if (check.agreementNeeded && !cleanerAgreed) {
+    throw new HttpError(422, `${check.agreementNeeded}. Sovi siirrosta ensin siivoojan kanssa.`);
+  }
 
   await writeResponse(
     db,

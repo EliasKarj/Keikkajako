@@ -51,6 +51,17 @@ describe("moveVisit (repo + SQL)", () => {
     expect(await outboxFor(db, "v0001")).toEqual([]);
   });
 
+  it("a move that lengthens the cleaner's day is saved only after the supervisor confirms the agreement", async () => {
+    const move = (agreed: boolean) =>
+      moveVisit(pgliteClient(db), "v0002", { cleanerId: "sanna", startMin: 600 }, { cleanerId: "liisa", startMin: 660 }, "boss", data.demoDate, agreed);
+    await expect(move(false)).rejects.toMatchObject({ status: 422 });
+    expect((await row(db, "v0002")).cleaner_id).toBe("liisa");
+    expect(await outboxFor(db, "v0002")).toEqual([]);
+
+    expect((await move(true)).moved).toBe(true);
+    expect(await row(db, "v0002")).toMatchObject({ cleaner_id: "sanna", start_time: "10:00:00" });
+  });
+
   it("refuses when the visit changed after the supervisor started dragging it", async () => {
     await db.query("update visits set start_time = '11:15' where id = 'v0002'");
     await expect(

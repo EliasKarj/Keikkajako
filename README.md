@@ -29,8 +29,10 @@ Kirjautumissivun "Demotunnukset"-napit kirjaavat suoraan sisään. Roolit voi av
 Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).
 **Käsin siirto:** vedä keikka taulussa toisen siivoojan riville tai toiseen aikaan, tai klikkaa sitä. Ennen
 tallennusta aukeaa vahvistus, jossa näkyvät tarkistukset ja lähtevät viestit. Päällekkäisyys, sairas tai vapaalla
-oleva siivooja ja allergiasääntö estävät siirron. Ajoajan riittämättömyys ja työvuoron ylitys ovat varoituksia, jotka
-työnjohtaja voi ohittaa.
+oleva siivooja ja allergiasääntö estävät siirron. Ajoajan riittämättömyys on varoitus, jonka työnjohtaja voi ohittaa.
+Jos siirto pidentää siivoojan sovittua työpäivää tai menee työvuoron ulkopuolelle, sama sääntö kuin
+sijaisehdotuksessa pätee: työnjohtajan on vahvistettava, että hän on sopinut siirrosta siivoojan kanssa, ennen kuin
+siirto tallentuu ja viestit lähtevät. Palvelin tarkistaa vahvistuksen uudelleen.
 
 Taulun alla **Viikon tilanne** näyttää kaksi kaaviota: varatut tunnit päivittäin suhteessa käytettävissä olevaan
 työaikaan sekä sairastumiset viikoittain. Kuormitus lasketaan oikeista keikoista, joten se muuttuu, kun keikkoja
@@ -165,7 +167,7 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 
 ## Testaus
 
-- **97 testiä** (`npm test`, Vitest):
+- **102 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
@@ -218,6 +220,9 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
 - E2E-testi (Playwright) puuttuu. Selainpolku on testattu käsin.
 - Muutoksen perumista käyttöliittymästä ei ole, vaikka alkuperäiset tiedot tallennetaan.
 - Käsin siirto toimii saman päivän sisällä. Toiselle päivälle siirretään asiakkaan kanssa sovitusti.
+- Käsin siirrossa siivoojan suostumus vahvistetaan työnjohtajan rastilla (esim. puhelun jälkeen). Seuraava askel olisi
+  kysyä se siivoojan puhelimesta kuten sijaiskeikoissa; silloin kieltäytymisen pitää palauttaa keikka alkuperäiselle
+  paikalleen, mikä vaatii oman tallennuspolun.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
 
 ## Käynnistysohje

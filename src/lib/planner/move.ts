@@ -26,6 +26,12 @@ export interface MoveCheck {
   messages: OutgoingMessage[];
   /** False when the visit was dropped where it already is */
   changed: boolean;
+  /**
+   * Why the cleaner must agree first, or null. Same rule as the substitute planner: a move that
+   * goes outside the cleaner's shift or makes their agreed day longer needs their consent. In a
+   * manual move the supervisor confirms they have agreed it (usually by phone) before saving.
+   */
+  agreementNeeded: string | null;
 }
 
 /**
@@ -45,9 +51,9 @@ export function checkMove(input: MoveInput): MoveCheck {
   const warnings: string[] = [];
 
   const changed = visit.cleanerId !== toCleanerId || visit.startMin !== toStartMin;
-  if (!changed) return { blockers, warnings, messages: [], changed };
+  if (!changed) return { blockers, warnings, messages: [], changed, agreementNeeded: null };
 
-  if (!cleaner) return { blockers: ["Siivoojaa ei löydy"], warnings, messages: [], changed };
+  if (!cleaner) return { blockers: ["Siivoojaa ei löydy"], warnings, messages: [], changed, agreementNeeded: null };
   if (visit.status !== "scheduled") {
     blockers.push("Valmista, käynnissä olevaa tai siirtoehdotuksena olevaa keikkaa ei voi siirtää");
   }
@@ -97,6 +103,24 @@ export function checkMove(input: MoveInput): MoveCheck {
     );
   }
 
+  // The cleaner's agreed day: from their first to their last visit, counting this visit where it
+  // is now if it is already theirs. With nothing booked, the whole visit is new work for them.
+  const agreed = input.visits.filter(
+    (v) => v.cleanerId === toCleanerId && v.date === visit.date && v.status !== "unassigned",
+  );
+  const dayStart = agreed.length ? Math.min(...agreed.map((v) => v.startMin)) : null;
+  const dayEnd = agreed.length ? Math.max(...agreed.map((v) => v.startMin + v.durationMin)) : null;
+  const extensionMin =
+    dayStart === null || dayEnd === null
+      ? visit.durationMin
+      : Math.max(0, dayStart - toStartMin) + Math.max(0, end - dayEnd);
+  const outsideShift = toStartMin < cleaner.shiftStartMin || end > cleaner.shiftEndMin;
+  const agreementNeeded = outsideShift
+    ? `${cleaner.name}: siirto menee työvuoron ulkopuolelle`
+    : extensionMin > 0
+      ? `${cleaner.name}: sovittu työpäivä pitenee ${(extensionMin / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h`
+      : null;
+
   const oldCleaner = input.cleaners.find((c) => c.id === visit.cleanerId) ?? null;
   const oldCleanerAbsent =
     oldCleaner !== null && input.absences.some((a) => a.cleanerId === oldCleaner.id && a.date === visit.date);
@@ -112,5 +136,6 @@ export function checkMove(input: MoveInput): MoveCheck {
       oldCleaner: oldCleanerAbsent ? null : oldCleaner,
     }),
     changed,
+    agreementNeeded,
   };
 }
