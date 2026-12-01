@@ -8,11 +8,13 @@ import { addDays, fmtDate, fmtTime, isoWeekday } from "@/lib/planner/time";
 import { planSignature } from "@/lib/planner/planner";
 import type { Cleaner, Customer, Plan } from "@/lib/planner/types";
 import type { OutboxView, VisitView } from "@/lib/view";
+import { substitutionReport, type AuditRow } from "@/lib/report";
 import DemoDock from "./demo-dock";
 import MoveDialog, { type MoveDraft } from "./move-dialog";
 import PlanPanel from "./plan-panel";
 import Timeline from "./timeline";
 import WeekCharts from "./week-charts";
+import SubstitutionReportCard from "./substitution-report";
 import {
   Avatar,
   Card,
@@ -20,7 +22,6 @@ import {
   IconMail,
   IconSms,
   IconUser,
-  LogoMark,
   buttonClass,
 } from "./ui";
 
@@ -31,6 +32,7 @@ interface Props {
   visits: VisitView[];
   outbox: OutboxView[];
   absentIds: string[];
+  auditLog: AuditRow[];
 }
 
 const SCENARIO_CLEANER = "liisa";
@@ -50,6 +52,9 @@ const CHANNEL = {
   internal: { label: "Siivoojalle", Icon: IconUser },
 } as const;
 
+/** Safety-net refresh interval while the page is visible (realtime normally updates sooner). */
+const POLL_MS = 15_000;
+
 const longDate = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
   return `${WEEKDAYS[isoWeekday(date)]} ${d}.${m}.${y}`;
@@ -62,6 +67,7 @@ export default function Dashboard({
   visits,
   outbox,
   absentIds,
+  auditLog,
 }: Props) {
   const router = useRouter();
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -93,9 +99,25 @@ export default function Dashboard({
         { event: "*", schema: "public", table: "absences" },
         refresh,
       )
-      .subscribe();
+      // (Re)connected: fetch once, so nothing that changed while the connection was down is missed
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") refresh();
+      });
+    // Phones pause background tabs and drop the websocket without telling the page. Catch up when
+    // the page is shown again, and poll as a safety net in case realtime is blocked (company proxy).
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const poll = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, POLL_MS);
     return () => {
       clearTimeout(timer);
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       db.removeChannel(channel);
     };
   }, [router]);
@@ -122,6 +144,7 @@ export default function Dashboard({
   );
   const cleanerName = (id: string | null) =>
     cleaners.find((c) => c.id === id)?.name ?? "–";
+  const report = useMemo(() => substitutionReport(auditLog, date), [auditLog, date]);
 
   const openFor = (id: string) =>
     visits.filter(
@@ -300,7 +323,6 @@ export default function Dashboard({
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <LogoMark className="h-7 w-7" />
             <span className="text-lg font-semibold">Keikkajako</span>
             <span className="hidden h-5 w-px bg-line sm:block" />
             <span className="hidden text-sm text-muted sm:block">
@@ -530,6 +552,8 @@ export default function Dashboard({
               cleaners={cleaners}
               absentIds={absentIds}
             />
+
+            <SubstitutionReportCard report={report} cleanerName={cleanerName} />
           </div>
 
           <div className="space-y-6 xl:sticky xl:top-22">

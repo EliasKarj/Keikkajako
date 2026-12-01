@@ -37,6 +37,10 @@ työaikaan sekä sairastumiset viikoittain. Kuormitus lasketaan oikeista keikois
 siirretään tai perutaan. Sairastumisten aiemmat viikot ovat esimerkkidataa, kuluva viikko tulee oikeista
 ilmoituksista.
 
+**Sijaisjärjestelyt-raportti** taulun alla kokoaa viikon hyväksytyt ehdotukset: sairastumiset, samana päivänä
+hoidetut ja siirtyneet keikat, säilynyt liikevaihto ja sijaisten oikea lisäkulu (km-korvaus ja ajoaika) sekä
+jälkikäteen tulleet kieltäytymiset, peruutukset ja käsin siirrot. **Lataa CSV** antaa luvut taulukkolaskentaan.
+
 **Poikkeus: siivooja sairastuu**
 3. Avaa ruudun oikeasta alakulmasta **Demon ohjaus** ja paina **Simuloi Liisan sairastumisilmoitus**.
    (Paneeli on oletuksena suljettu, jotta työnjohtajan näkymä näyttää oikealta työkalulta.) Taulun yläpuolelle
@@ -119,6 +123,10 @@ Supabase Realtime ──► siivoojan puhelin ja työnjohdon taulu päivittyvät
   mitään ei tallenneta ja näytetään päivitetty ehdotus (HTTP 409). Itse tallennus on SQL-funktio (`apply_plan`),
   joka lukitsee, tarkistaa ettei keikkoja ole muutettu välissä ja kirjoittaa keikat, viestit ja lokin kerralla.
   Kaksi samanaikaista hyväksyntää ei siis voi lähettää viestejä kahteen kertaan.
+- **Päivitys ilman sivun latausta.** Supabase Realtime päivittää näkymät heti. Puhelin keskeyttää taustalla
+  olevan välilehden ja katkaisee yhteyden, joten näkymä hakee tiedot uudelleen, kun se tulee taas näkyviin tai
+  yhteys palaa. Varmuuden vuoksi näkyvä sivu päivittyy myös 15 sekunnin välein, jos esimerkiksi yrityksen
+  välityspalvelin estää websocket-yhteyden.
 - **Muutos on jäljitettävissä.** Alkuperäinen siivooja, aika ja päivä tallennetaan, ja jokainen muutos
   kirjataan `audit_log`-tauluun.
 - **Keikan tila muuttuu vain säännöillä.** Aloitus ja kuittaus tehdään SQL-funktiolla (`set_visit_progress`):
@@ -157,12 +165,14 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 
 ## Testaus
 
-- **90 testiä** (`npm test`, Vitest):
+- **97 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen
     samana päivänä, siirtoehdotukset eivät mene päällekkäin)
   - viestit ja syötteiden validointi
+  - viikkoraportti: viikon rajaus Suomen ajassa, ehdotus lasketaan sairastumispäivälle eikä hyväksymispäivälle,
+    jälkikäteen tulleet vastaukset ja CSV-muoto
   - **SQL oikeaa Postgresia vastaan** (PGlite, muistissa): migraatiot ajetaan ja tallennusfunktiot kutsutaan samalla
     datalla kuin palvelin lähettää. Testit varmistavat, että vanhentunut tai toistettu hyväksyntä hylätään
     kokonaan, poissaolo kirjataan kerran ja siivooja näkee vain omat tietonsa. Normaalin työnkulun säännöt:
@@ -232,6 +242,7 @@ Muut komennot: `npm test`, `npm run check:rls` ja `npm run scenario` (tulostaa L
 src/lib/planner/     sijaisalgoritmi, viestit ja niiden testit (puhdas TypeScript)
 src/lib/demo/        kuvitteellisen datan generointi + skenaarion regressiotesti
 src/lib/db/          tietokannan ja domain-tyyppien muunnokset, tietokantatoiminnot
+src/lib/report.ts    viikkoraportti tapahtumalokista ja CSV (puhdas TypeScript)
 src/lib/supabase/    Supabase-clientit (selain, käyttäjä palvelimella, admin) ja roolikohtaiset istunnot
 src/app/             näkymät (/login, / työnjohtaja, /siivooja) ja API-reitit
 supabase/migrations/ taulut, constraintit ja RLS-politiikat
