@@ -14,6 +14,8 @@ interface Props {
   busy: boolean;
 }
 
+/** Planner weights are euro-equivalents, not money: shown without the € sign. */
+const fmtScore = (n: number) => n.toLocaleString("fi-FI", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtHours = (min: number) => `${(min / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h`;
 
 export default function PlanPanel({ plan, visits, customers, cleanerName, onAccept, onCancel, busy }: Props) {
@@ -78,6 +80,9 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
           const v = visits.get(a.visitId)!;
           const c = customers.get(v.customerId)!;
           const door = a.chosen.needsDoorConfirmation;
+          const costLines = a.chosen.lines.filter((l) => l.kind === "cost");
+          const weightLines = a.chosen.lines.filter((l) => l.kind === "weight");
+          const cheaperExists = a.alternatives.some((x) => x.extraCostEur < a.chosen.extraCostEur);
           return (
             <li key={a.visitId} className="p-5">
               <div className="text-xs text-muted">
@@ -95,8 +100,42 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
                     </div>
                   </div>
                 </div>
-                <span className="text-sm font-semibold">{eur(a.chosen.totalCost)}</span>
+                <div className="text-right">
+                  <div className="text-sm font-semibold">+{eur(a.chosen.extraCostEur)}</div>
+                  <div className="text-xs text-muted">lisäkulu</div>
+                </div>
               </div>
+
+              {/* The money is shown straight away: what the visit is worth, what the substitute costs
+                  extra and what is left. Only real costs count here, never the planner's weights. */}
+              <dl className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-bg p-3 text-sm">
+                <div>
+                  <dt className="text-xs text-muted">Keikan arvo</dt>
+                  <dd className="font-semibold">{eur(v.price)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Sijaisen lisäkulu</dt>
+                  <dd className="font-semibold">−{eur(a.chosen.extraCostEur)}</dd>
+                  <dd className="text-xs text-muted">
+                    {fmtNumber(a.chosen.extraKm)} km, {a.chosen.extraTravelMin} min ajoa
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Jää lisäkulun jälkeen</dt>
+                  <dd className="font-semibold text-ok">{eur(v.price - a.chosen.extraCostEur)}</dd>
+                </div>
+              </dl>
+              {a.alternatives.length > 0 && (
+                <p className="mt-2 text-sm text-muted">
+                  Muut vaihtoehdot:{" "}
+                  {a.alternatives
+                    .slice(0, 3)
+                    .map((x) => `${cleanerName(x.cleanerId)} +${eur(x.extraCostEur)}`)
+                    .join(", ")}
+                  {cheaperExists && ". Valinta ei ole halvin, koska myös aikataulu ja työpäivän pituus painavat (ks. perustelut)."}
+                </p>
+              )}
+
               {a.chosen.needsCleanerConsent && (
                 <p className="mt-3 rounded-md bg-signal-soft px-3 py-2 text-sm font-medium text-signal">
                   Keikka on sijaisen sovitun päivän ulkopuolella ({fmtHours(a.chosen.dayExtensionMin)} lisää). Hänelle lähtee
@@ -113,28 +152,49 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
                   <span className="group-open:hidden">Miksi {cleanerName(a.chosen.cleanerId).split(" ")[0]}?</span>
                   <span className="hidden group-open:inline">Piilota perustelut</span>
                 </summary>
-                <ul className="mt-2 space-y-1">
-                  {a.chosen.lines.map((l) => (
+                <p className="mt-2 text-xs font-semibold uppercase text-muted">Oikeat kulut</p>
+                <ul className="mt-1 space-y-1">
+                  {costLines.map((l) => (
                     <li key={l.label} className="flex justify-between gap-4">
-                      <span className="text-muted">
-                        {l.label.replace(" → varmista oven avaus asiakkaalta", "").replace(" → kysy siivoojalta", "")}
-                      </span>
-                      <span className="shrink-0">
-                        {l.eur > 0 ? "+" : ""}
-                        {eur(l.eur)}
-                      </span>
+                      <span className="text-muted">{l.label}</span>
+                      <span className="shrink-0">{eur(l.eur)}</span>
                     </li>
                   ))}
                   <li className="flex justify-between gap-4 border-t border-line pt-1 font-semibold">
-                    <span>Yhteensä</span>
-                    <span>{eur(a.chosen.totalCost)}</span>
+                    <span>Lisäkulu yhteensä</span>
+                    <span>{eur(a.chosen.extraCostEur)}</span>
                   </li>
                 </ul>
-                {a.alternatives.length > 0 && (
-                  <p className="mt-2 text-muted">
-                    Vaihtoehdot: {a.alternatives.map((x) => `${cleanerName(x.cleanerId)} ${eur(x.totalCost)}`).join(", ")}
-                  </p>
+                {weightLines.length > 0 && (
+                  <>
+                    <p className="mt-3 text-xs font-semibold uppercase text-muted">Painotukset valinnassa (eivät ole kuluja)</p>
+                    <ul className="mt-1 space-y-1">
+                      {weightLines.map((l) => (
+                        <li key={l.label} className="flex justify-between gap-4">
+                          <span className="text-muted">
+                            {l.label.replace(" → varmista oven avaus asiakkaalta", "").replace(" → kysy siivoojalta", "")}
+                          </span>
+                          <span className="shrink-0">
+                            {l.eur > 0 ? "+" : ""}
+                            {fmtScore(l.eur)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
+                <p className="mt-3 flex justify-between gap-4 border-t border-line pt-1">
+                  <span className="font-semibold">Vertailuarvo</span>
+                  <span className="font-semibold">{fmtScore(a.chosen.totalCost)}</span>
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  Vertailuarvo = kulut + painotukset. Pienin arvo valitaan.
+                  {a.alternatives.length > 0 &&
+                    ` Muiden arvot: ${a.alternatives
+                      .slice(0, 3)
+                      .map((x) => `${cleanerName(x.cleanerId)} ${fmtScore(x.totalCost)}`)
+                      .join(", ")}.`}
+                </p>
               </details>
             </li>
           );
@@ -148,7 +208,13 @@ export default function PlanPanel({ plan, visits, customers, cleanerName, onAcce
               <div className="text-xs text-muted">
                 {fmtTime(v.startMin)}–{fmtTime(v.startMin + v.durationMin)} {c.district}, {c.name}
               </div>
-              <div className="mt-2 font-semibold text-signal">Ei sijaista tänään</div>
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <div className="font-semibold text-signal">Ei sijaista tänään</div>
+                <div className="text-right">
+                  <div className="text-sm font-semibold">{eur(v.price)}</div>
+                  <div className="text-xs text-muted">{r.proposal ? "siirtyy" : "vaarassa"}</div>
+                </div>
+              </div>
               <p className="text-sm">
                 {r.proposal ? (
                   <>

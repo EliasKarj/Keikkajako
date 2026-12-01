@@ -136,10 +136,11 @@ export function evaluateCandidate(
   const extraTravelMin = Math.round(driveMin(extraKm, cfg) + cfg.arrivalOverheadMin);
 
   const lines: ScoreLine[] = [
-    { label: `Lisäajoa ${extraKm.toFixed(1)} km (km-korvaus)`, eur: extraKm * cfg.mileageEurPerKm },
+    { label: `Lisäajoa ${extraKm.toFixed(1)} km (km-korvaus)`, eur: extraKm * cfg.mileageEurPerKm, kind: "cost" },
     {
       label: `Ajoaikaa ${extraTravelMin} min (työaikakustannus)`,
       eur: (extraTravelMin / 60) * cfg.labourEurPerHour,
+      kind: "cost",
     },
   ];
 
@@ -151,6 +152,7 @@ export function evaluateCandidate(
         ? `Myöhästyy ${delayMin} min → varmista oven avaus asiakkaalta`
         : `Myöhästyy ${delayMin} min`,
       eur: delayMin * cfg.delayPenaltyEurPerMin,
+      kind: "weight",
     });
   }
 
@@ -168,6 +170,7 @@ export function evaluateCandidate(
     lines.push({
       label: `Päivä pitenee ${(dayExtensionMin / 60).toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h → kysy siivoojalta`,
       eur: (dayExtensionMin / 60) * cfg.dayExtensionEurPerHour,
+      kind: "weight",
     });
   }
 
@@ -184,6 +187,7 @@ export function evaluateCandidate(
           ? `Odotusta keikkojen välissä +${idleDelta} min`
           : `Täyttää tyhjän välin (odotus −${-idleDelta} min)`,
       eur: (idleDelta / 60) * cfg.idleEurPerHour,
+      kind: "weight",
     });
   }
 
@@ -192,10 +196,11 @@ export function evaluateCandidate(
     lines.push({
       label: `Tuntee asiakkaan (${previousVisits} aiempaa käyntiä)`,
       eur: -ctx.cfg.familiarityBonusEur,
+      kind: "weight",
     });
   }
   if (customer.regularCleanerId === cleaner.id) {
-    lines.push({ label: "Asiakkaan vakiosiivooja", eur: -ctx.cfg.regularCleanerBonusEur });
+    lines.push({ label: "Asiakkaan vakiosiivooja", eur: -ctx.cfg.regularCleanerBonusEur, kind: "weight" });
   }
 
   const roundedLines = lines.map((l) => ({ ...l, eur: round2(l.eur) }));
@@ -204,6 +209,7 @@ export function evaluateCandidate(
     newStartMin,
     delayMin,
     extraKm: round2(extraKm),
+    extraCostEur: round2(roundedLines.filter((l) => l.kind === "cost").reduce((s, l) => s + l.eur, 0)),
     extraTravelMin,
     needsDoorConfirmation,
     needsCleanerConsent,
@@ -352,8 +358,7 @@ export function planAbsence(input: PlannerInput): Plan {
       revenueKept: sum(assignments.map((a) => priceOf(a.visitId))),
       extraKm: sum(assignments.map((a) => a.chosen.extraKm)),
       extraTravelMin: assignments.reduce((s, a) => s + a.chosen.extraTravelMin, 0),
-      // The first two score lines are the real costs (mileage, travel time)
-      extraCostEur: sum(assignments.map((a) => a.chosen.lines[0].eur + a.chosen.lines[1].eur)),
+      extraCostEur: sum(assignments.map((a) => a.chosen.extraCostEur)),
       doorConfirmations: assignments.filter((a) => a.chosen.needsDoorConfirmation).length,
       cleanerConsents: assignments.filter((a) => a.chosen.needsCleanerConsent).length,
       reschedules: reschedules.length,

@@ -106,6 +106,12 @@ export interface ScoreLine {
   label: string;
   /** Positive = cost, negative = benefit (euro-equivalent) */
   eur: number;
+  /**
+   * "cost": money the company actually pays (mileage, paid travel time).
+   * "weight": a soft preference expressed in euro-equivalents so choices stay comparable
+   * (delay, longer day, waiting, familiarity). Not a cost and never shown as one.
+   */
+  kind: "cost" | "weight";
 }
 
 export interface Candidate {
@@ -113,6 +119,8 @@ export interface Candidate {
   newStartMin: number;
   delayMin: number;
   extraKm: number;
+  /** Real extra cost in euros: the sum of the "cost" lines */
+  extraCostEur: number;
   extraTravelMin: number;
   needsDoorConfirmation: boolean;
   /** The visit falls outside the cleaner's planned day: ask before confirming */

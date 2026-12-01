@@ -72,8 +72,10 @@ Keikkajako tekee kaksi asiaa:
   hyväksyntää.
 - **Perustelut euroina.** Jokainen ehdokas pisteytetään: lisäkilometrit × km-korvaus, lisäajoaika ×
   työtunnin hinta, myöhästyminen (asiakaskokemus) ja bonus, jos siivooja tuntee asiakkaan entuudestaan.
-  Yhteismitta on helppo ymmärtää ("Jarin valinta maksaa 18,54 €"), ja kertoimet ovat liiketoiminnan
-  säädettäviä (`DEFAULT_CONFIG`).
+  Kertoimet ovat liiketoiminnan säädettäviä (`DEFAULT_CONFIG`). Ehdotuksessa näkyy heti jokaisen keikan arvo,
+  sijaisen oikea lisäkulu (km-korvaus ja ajoaika) ja muiden vaihtoehtojen lisäkulut. Painotukset (myöhästyminen,
+  työpäivän pidennys, odotus, tuttuus) erotetaan perusteluissa omaksi ryhmäkseen, koska ne ohjaavat valintaa
+  mutta eivät ole yrityksen maksamia kuluja.
 - **Kellonaika:** suunnittelija saa nykyhetken syötteenä, eikä ketään lähetetä ennen sitä. Keikka, jota ei
   enää ehditä hoitaa, siirtyy toiselle päivälle. Demossa kello on kiinteä 6.45 (sairastumisilmoituksen hetki), jotta
   skenaario toimii samoin mihin aikaan tahansa demo avataan. Oikeassa käytössä kellona on nykyhetki.
@@ -155,7 +157,7 @@ Vastauksena tulee ehdotus (JSON). Salaisuus verrataan vakioaikaisesti (`timingSa
 
 ## Testaus
 
-- **89 testiä** (`npm test`, Vitest):
+- **90 testiä** (`npm test`, Vitest):
   - jokainen sääntö erikseen (työvuoro, päällekkäisyys, myöhästyminen, ovisääntö kumpaankin suuntaan,
     allergia, tuttuusbonus)
   - kokonaisratkaisu (ei tuplavarauksia, vaikein ensin, siirto, vakiosiivoojan suosiminen, useampi sairastuminen

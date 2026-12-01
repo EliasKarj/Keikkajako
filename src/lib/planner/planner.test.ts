@@ -127,6 +127,20 @@ describe("evaluateCandidate", () => {
     expect(known.totalCost).toBeLessThan(stranger.totalCost);
     expect(known.lines.some((l) => l.label.includes("4 aiempaa"))).toBe(true);
   });
+
+  it("keeps real costs apart from weights: only mileage and travel time count as extra cost", () => {
+    const a = cust("A", VUOSAARI, { access: "customer_opens" });
+    const b = cust("B", LAUTTASAARI);
+    const existing = [visit("e", "B", "x", 8)];
+    const r = evaluateCandidate(visit("v", "A", null, 11, { durationMin: 120 }), cleaner("x", LAUTTASAARI), existing, ctxFor([a, b]));
+    if (!("totalCost" in r)) throw new Error("expected a candidate");
+    const costs = r.lines.filter((l) => l.kind === "cost");
+    expect(costs.map((l) => l.label)).toEqual([expect.stringContaining("km-korvaus"), expect.stringContaining("työaikakustannus")]);
+    // The delay is a weight: it changes the choice but is not money the company pays
+    expect(r.lines.find((l) => l.label.startsWith("Myöhästyy"))?.kind).toBe("weight");
+    expect(r.extraCostEur).toBeCloseTo(costs.reduce((s, l) => s + l.eur, 0), 2);
+    expect(r.extraCostEur).toBeLessThan(r.totalCost);
+  });
 });
 
 describe("planAbsence", () => {

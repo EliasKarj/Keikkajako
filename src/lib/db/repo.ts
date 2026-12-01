@@ -356,6 +356,7 @@ export async function respondToConsent(
       newStartMin: current.startMin,
       delayMin: current.startMin - original.startMin,
       extraKm: 0,
+      extraCostEur: 0,
       extraTravelMin: 0,
       needsDoorConfirmation: row.needs_door_confirmation,
       needsCleanerConsent: false,
