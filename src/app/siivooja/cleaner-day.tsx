@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/planner/time";
 import type { Customer } from "@/lib/planner/types";
 import { visitViewFromRow, type VisitView } from "@/lib/view";
-import { Avatar, IconCheck, LogoMark, buttonClass } from "../ui";
+import { Avatar, IconCheck, buttonClass } from "../ui";
 
 const ACCESS: Record<Customer["access"], string> = {
   key_office: "Avain toimistolta",
@@ -59,21 +59,33 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
 
   useEffect(() => {
     const db = createClient("cleaner");
+    // Show the day straight away; realtime only keeps it fresh afterwards
+    queueMicrotask(load);
     const channel = db
       .channel("own-visits")
       .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => load())
-      // Load when the subscription is live, so no change between load and subscribe is missed.
-      // If realtime cannot connect (blocked websocket, proxy), still load once and say so.
+      // Load again when the subscription is (re)connected, so no change made meanwhile is missed.
+      // If realtime cannot connect (blocked websocket, proxy), say so; polling below still updates.
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           setLive("live");
           load();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setLive("offline");
-          load();
         }
       });
+    // Phones pause background tabs and drop the websocket without telling the page: catch up when
+    // the page is shown again, and poll while visible as a safety net.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const poll = setInterval(onVisible, 15_000);
     return () => {
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       db.removeChannel(channel);
     };
   }, [load]);
@@ -127,7 +139,6 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
       <header className="sticky top-0 z-10 border-b border-line bg-surface">
         <div className="mx-auto flex h-14 max-w-md items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
-            <LogoMark className="h-6 w-6" />
             <span className="font-semibold">Omat keikat</span>
           </div>
           <button onClick={logout} className={buttonClass("ghost")}>
@@ -162,7 +173,7 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
         )}
         {live === "offline" && !loadError && (
           <p className="mt-6 rounded-xl bg-signal-soft p-3 text-sm text-signal">
-            Reaaliaikainen päivitys ei ole käytössä. Päivitä sivu nähdäksesi muutokset.
+            Reaaliaikainen yhteys ei ole käytössä. Näkymä päivittyy silti 15 sekunnin välein.
           </p>
         )}
 

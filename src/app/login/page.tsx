@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { createClient as createProbeClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
-import { LogoMark, buttonClass } from "../ui";
+import { buttonClass } from "../ui";
 
 const DEMO_PASSWORD = "Keikkajako-demo-2026";
 const DEMO_ACCOUNTS = [
@@ -72,7 +72,6 @@ export default function LoginPage() {
     <main className="grid min-h-screen lg:grid-cols-[1fr_1fr]">
       <section className="flex flex-col justify-between bg-ink px-8 py-10 text-white sm:px-14 sm:py-14">
         <div className="flex items-center gap-3">
-          <LogoMark className="h-8 w-8 [&>rect:first-child]:fill-white [&>rect:not(:first-child)]:fill-ink" />
           <span className="text-lg font-semibold">Keikkajako</span>
         </div>
         <div className="my-10 max-w-md sm:my-16">
