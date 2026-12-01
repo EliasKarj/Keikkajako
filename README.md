@@ -224,6 +224,7 @@ kehitystä. Esimerkkejä siitä, miten tuotokset tarkistettiin:
   kysyä se siivoojan puhelimesta kuten sijaiskeikoissa; silloin kieltäytymisen pitää palauttaa keikka alkuperäiselle
   paikalleen, mikä vaatii oman tallennuspolun.
 - Seuraava askel olisi juurisyyraportti: missä ja milloin sijaisia puuttuu toistuvasti.
+- Työsuhteen tyyppiä ei mallinneta. Keikkatyöntekijältä kysyttäisiin aina ennen uutta keikkaa, myös kesken sovitun päivän.
 
 ## Käynnistysohje
 
