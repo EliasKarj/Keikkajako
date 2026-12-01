@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { createClient as createProbeClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { LogoMark, buttonClass } from "../ui";
 
@@ -19,31 +20,35 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Each role has its own session cookie (see lib/supabase/cookie.ts), so we first sign in as a
-   * supervisor-side session, read the role from the profile, and move cleaners to their own cookie.
+   * Each role has its own session cookie (see lib/supabase/cookie.ts). The role is first checked with
+   * a throwaway client that stores no session, so logging in as one role never touches the other
+   * role's cookie: the supervisor and the cleaner can stay logged in side by side in two tabs.
    */
   async function signIn(mail: string, pass: string) {
     setBusy(true);
     setError(null);
     try {
-      const supervisor = createClient("supervisor");
-      const { data, error } = await supervisor.auth.signInWithPassword({ email: mail, password: pass });
+      const probe = createProbeClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await probe.auth.signInWithPassword({ email: mail, password: pass });
       if (error || !data.user) {
         setError("Sähköposti tai salasana on väärin.");
         return;
       }
-      const { data: profile } = await supervisor.from("profiles").select("role").eq("user_id", data.user.id).single();
-      if (profile?.role === "cleaner") {
-        await supervisor.auth.signOut({ scope: "local" });
-        await createClient("cleaner").auth.signInWithPassword({ email: mail, password: pass });
-        router.push("/siivooja");
-      } else if (profile?.role === "supervisor") {
-        router.push("/");
-      } else {
-        await supervisor.auth.signOut({ scope: "local" });
+      const { data: profile } = await probe.from("profiles").select("role").eq("user_id", data.user.id).single();
+      await probe.auth.signOut({ scope: "local" });
+      const role = profile?.role;
+      if (role !== "cleaner" && role !== "supervisor") {
         setError("Tunnuksella ei ole käyttöoikeutta. Ota yhteyttä työnjohtoon.");
         return;
       }
+      const { error: roleError } = await createClient(role).auth.signInWithPassword({ email: mail, password: pass });
+      if (roleError) {
+        setError("Kirjautuminen ei onnistunut. Yritä uudelleen.");
+        return;
+      }
+      router.push(role === "cleaner" ? "/siivooja" : "/");
       router.refresh();
     } catch {
       setError("Kirjautuminen ei onnistunut. Tarkista verkkoyhteys ja yritä uudelleen.");
