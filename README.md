@@ -20,10 +20,13 @@ Kirjautumissivun "Demotunnukset"-napit kirjaavat suoraan sisään. Roolit voi av
 
 ## Kokeile kolmessa minuutissa
 
+Demo toimii joka päivä. Viikonloppuna se näyttää seuraavan arkipäivän, ja ruudulla kerrotaan siitä.
+Demo on yhteinen kaikille kokeilijoille: **Demon ohjaus → Nollaa demo** palauttaa sen lähtötilaan.
+
 **Normaali työnkulku: päivä etenee**
 1. Kirjaudu työnjohtajana ja avaa **Avaa Sannan puhelinnäkymä**. Kirjaudu uudessa välilehdessä Sannana.
 2. Paina Sannan näkymässä **Aloita keikka** ja sitten **Merkitse valmiiksi**. Työnjohtajan taulussa keikka
-   muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja otsikko ("18 keikkaa tänään. 1 tehty,
+   muuttuu käynnissä olevaksi ja sitten valmiiksi ilman sivun päivitystä, ja otsikko (esim. "18 keikkaa tänään. 1 tehty,
    0 käynnissä, 17 tulossa.") ja edistymispalkki päivittyvät.
 
 Taulun välilehdiltä näkee myös tulevan työviikon (tämän päivän ja neljä seuraavaa arkipäivää).

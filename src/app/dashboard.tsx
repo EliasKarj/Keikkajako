@@ -27,6 +27,8 @@ import {
 
 interface Props {
   date: string;
+  /** The real date. On weekends it differs from `date`, which is the next working day. */
+  today: string;
   cleaners: Cleaner[];
   customers: Customer[];
   visits: VisitView[];
@@ -55,6 +57,9 @@ const CHANNEL = {
 /** Safety-net refresh interval while the page is visible (realtime normally updates sooner). */
 const POLL_MS = 15_000;
 
+/** "on Monday" etc., index = ISO weekday */
+const WEEKDAY_ESSIVE = ["", "maanantaina", "tiistaina", "keskiviikkona", "torstaina", "perjantaina", "lauantaina", "sunnuntaina"];
+
 const longDate = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
   return `${WEEKDAYS[isoWeekday(date)]} ${d}.${m}.${y}`;
@@ -62,6 +67,7 @@ const longDate = (date: string) => {
 
 export default function Dashboard({
   date,
+  today: realToday,
   cleaners,
   customers,
   visits,
@@ -314,10 +320,13 @@ export default function Dashboard({
   );
   const inProgress = today.filter((v) => v.status === "in_progress").length;
   const upcoming = today.filter((v) => v.status === "scheduled").length;
+  // On weekends the demo shows the next working day, so "today" would be wrong
+  const isDemoToday = date === realToday;
+  const dayWord = isDemoToday ? "tänään" : WEEKDAY_ESSIVE[isoWeekday(date)];
   const headline =
     doneCount === todayCount && todayCount > 0
       ? `Kaikki ${todayCount} keikkaa on tehty.`
-      : `${todayCount} keikkaa tänään. ${doneCount} tehty, ${inProgress} käynnissä, ${upcoming} tulossa.`;
+      : `${todayCount} keikkaa ${dayWord}. ${doneCount} tehty, ${inProgress} käynnissä, ${upcoming} tulossa.`;
   const scenarioName = cleanerName(SCENARIO_CLEANER);
 
   return (
@@ -362,6 +371,11 @@ export default function Dashboard({
           <p className="text-muted">
             {longDate(date)}. Työssä {workingCount} siivoojaa.
           </p>
+          {!isDemoToday && (
+            <p className="mt-2 inline-block rounded-md bg-signal-soft px-3 py-1.5 text-sm font-medium text-signal">
+              Tänään on viikonloppu, joten demo näyttää seuraavan arkipäivän. Kaikki toiminnot ovat kokeiltavissa.
+            </p>
+          )}
           <h1
             aria-live="polite"
             className="mt-1 text-2xl leading-tight font-semibold text-balance sm:text-3xl"
@@ -519,7 +533,7 @@ export default function Dashboard({
                           : "border-transparent text-muted hover:text-ink"
                       }`}
                     >
-                      {d === date ? "Tänään" : fmtDate(d)}
+                      {d === date && isDemoToday ? "Tänään" : fmtDate(d)}
                       <span className="block text-xs font-normal text-muted">
                         {n} keikkaa
                       </span>
@@ -549,6 +563,7 @@ export default function Dashboard({
 
             <WeekCharts
               date={date}
+              isDemoToday={isDemoToday}
               weekDays={weekDays}
               visits={visits}
               cleaners={cleaners}

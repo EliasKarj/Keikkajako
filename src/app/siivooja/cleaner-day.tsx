@@ -20,7 +20,16 @@ const ACCESS: Record<Customer["access"], string> = {
  * visits) and listens to Supabase Realtime, so a visit accepted by the supervisor appears here
  * without reloading.
  */
-export default function CleanerDay({ cleanerId, date }: { cleanerId: string; date: string }) {
+export default function CleanerDay({
+  cleanerId,
+  date,
+  weekend = false,
+}: {
+  cleanerId: string;
+  date: string;
+  /** On weekends the demo shows the next working day */
+  weekend?: boolean;
+}) {
   const router = useRouter();
   const [visits, setVisits] = useState<VisitView[]>([]);
   const [customers, setCustomers] = useState<Map<string, Customer>>(new Map());
@@ -158,6 +167,11 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
           </div>
         </div>
 
+        {weekend && (
+          <p className="mt-6 rounded-xl bg-signal-soft p-3 text-sm text-signal">
+            Tänään on viikonloppu, joten näet seuraavan arkipäivän keikat. Voit kokeilla kaikkea normaalisti.
+          </p>
+        )}
         {actionError && (
           <p role="alert" className="mt-6 rounded-xl bg-signal-soft p-3 text-sm font-medium text-signal">
             {actionError}
@@ -259,7 +273,7 @@ export default function CleanerDay({ cleanerId, date }: { cleanerId: string; dat
           })}
           {!loaded && !loadError && <li className="p-6 text-center text-muted">Ladataan keikkoja…</li>}
           {loaded && visits.length === 0 && (
-            <li className="rounded-xl border border-line bg-surface p-6 text-center text-muted">Ei keikkoja tänään.</li>
+            <li className="rounded-xl border border-line bg-surface p-6 text-center text-muted">{weekend ? "Ei keikkoja tälle päivälle." : "Ei keikkoja tänään."}</li>
           )}
         </ol>
         {live === "live" && (

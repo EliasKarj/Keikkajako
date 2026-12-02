@@ -11,7 +11,9 @@ async function CleanerPageContent() {
   await connection();
   const session = await getSession("cleaner");
   if (!session?.cleanerId) redirect("/login");
-  return <CleanerDay cleanerId={session.cleanerId} date={pickDemoDate(todayInHelsinki())} />;
+  const today = todayInHelsinki();
+  const date = pickDemoDate(today);
+  return <CleanerDay cleanerId={session.cleanerId} date={date} weekend={date !== today} />;
 }
 
 export default function CleanerPage() {

@@ -51,6 +51,7 @@ async function SupervisorPageContent() {
   return (
     <Dashboard
       date={date}
+      today={today}
       cleaners={(cleaners.data ?? []).map((r) => cleanerFromRow(r as CleanerRow))}
       customers={(customers.data ?? []).map((r) => customerFromRow(r as CustomerRow))}
       visits={(visits.data ?? []).map((r) => visitViewFromRow(r as VisitRow))}

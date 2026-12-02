@@ -179,12 +179,15 @@ function ColumnChart({
 
 export default function WeekCharts({
   date,
+  isDemoToday = true,
   weekDays,
   visits,
   cleaners,
   absentIds,
 }: {
   date: string;
+  /** False on weekends, when `date` is the next working day */
+  isDemoToday?: boolean;
   weekDays: string[];
   visits: VisitView[];
   cleaners: Cleaner[];
@@ -204,13 +207,13 @@ export default function WeekCharts({
     const capacity =
       working.reduce((s, c) => s + (c.shiftEndMin - c.shiftStartMin), 0) / 60;
     const pct = capacity ? Math.round((booked / capacity) * 100) : 0;
-    const label = d === date ? "Tänään" : fmtDate(d).split(" ")[0];
+    const label = d === date && isDemoToday ? "Tänään" : fmtDate(d).split(" ")[0];
     return {
       label,
       value: Math.round(booked * 10) / 10,
       ref: capacity,
       emphasis: d === date,
-      tooltip: `${d === date ? "Tänään" : fmtDate(d)}: ${booked.toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h varattu / ${capacity} h työaikaa (${pct} %)`,
+      tooltip: `${d === date && isDemoToday ? "Tänään" : fmtDate(d)}: ${booked.toLocaleString("fi-FI", { maximumFractionDigits: 1 })} h varattu / ${capacity} h työaikaa (${pct} %)`,
     };
   });
   const loadMax = niceMax(
